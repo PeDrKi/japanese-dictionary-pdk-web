@@ -2,14 +2,14 @@
 'use strict';
 
 // Ngữ pháp / Bộ thủ / Thống kê: là mục của thanh bên trên màn hình rộng (không có nút ← khi đứng ở mục chính)
-const isTopTab = () => !NAV.sub && ['grammar', 'radicals', 'trans', 'vault'].includes(NAV.tab);
+const isTopTab = () => !NAV.sub && ['grammar', 'trans', 'starters'].includes(NAV.tab);
 function render() {
   const v = $('#view'); if (!v) return;
   const sub = NAV.sub;
   if (sub) {
     v.innerHTML = { stats: viewStats, trash: viewTrash, radicals: viewRadicals, radical: viewRadical, grammar: viewGrammar, conj: viewConj, trans: viewTrans, vault: viewVaults, vaultitem: viewVaultItem, transitem: viewTransItem, transedit: viewTransEdit, starters: viewStarters, admin: viewAdmin }[sub.name]?.(sub) || '';
   } else {
-    v.innerHTML = { today: viewToday, cards: viewCards, study: viewStudyLauncher, decks: viewDecks, grammar: viewGrammar, radicals: viewRadicals, stats: viewStats, conj: viewConj, trans: viewTrans, vault: viewVaults, more: viewMore }[NAV.tab]();
+    v.innerHTML = { today: viewToday, cards: viewCards, study: viewStudyLauncher, decks: viewDecks, grammar: viewGrammar, radicals: viewRadicals, stats: viewStats, conj: viewConj, trans: viewTrans, starters: viewStarters, more: viewMore }[NAV.tab]();
   }
   $$('#tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === NAV.tab ? 'page' : 'false'));
   const d = dueCount(), bd = $('#duebadge'); if (bd) { bd.textContent = d > 99 ? '99+' : d; bd.classList.toggle('hidden', !d); }
@@ -540,7 +540,7 @@ const THEME_LABEL = { auto: 'Theo hệ thống', dark: 'Tối', light: 'Sáng' }
 const themeLabel = () => THEME_LABEL[LS.get('jp_theme', 'auto')] || THEME_LABEL.auto;
 function viewMore() {
   const arrow = '<span class="mute">›</span>';
-  const link = (g, t, s, name) => `<button class="item${['grammar', 'radicals', 'trans', 'vault'].includes(name) ? ' mobonly' : ''}" data-act="sub" data-name="${name}"><span class="big jp" style="font-size:26px">${g}</span><span class="grow"><span class="t">${t}</span><br><span class="s">${s}</span></span>${arrow}</button>`;
+  const link = (g, t, s, name) => `<button class="item${['grammar', 'trans', 'starters'].includes(name) ? ' mobonly' : ''}" data-act="sub" data-name="${name}"><span class="big jp" style="font-size:26px">${g}</span><span class="grow"><span class="t">${t}</span><br><span class="s">${s}</span></span>${arrow}</button>`;
   const act = (g, t, s, a) => `<button class="item" data-act="${a}"><span class="big jp" style="font-size:26px">${g}</span><span class="grow"><span class="t">${t}</span><br><span class="s">${s}</span></span>${arrow}</button>`;
   // Dòng cài đặt gọn: nhãn bên trái, giá trị hiện tại bên phải
   const set = (t, val, a, extra = '') => `<button class="item mini ${extra}" data-act="${a}"><span class="grow t">${t}</span><span class="val">${val}</span>${arrow}</button>`;

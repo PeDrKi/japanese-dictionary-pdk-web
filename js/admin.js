@@ -13,7 +13,7 @@ const ROLE_LABEL = { user: 'Người dùng', admin: 'Quản trị viên' };
 const fmtDate = s => s ? new Date(s).toLocaleDateString('vi-VN') : '—';
 
 // ── Bộ thẻ mẫu (cho mọi người dùng) ────────────────────────────────────────
-const ST = { list: null, loading: false, err: '', tab: 'official', q: '', reports: {} };
+const ST = { list: null, loading: false, err: '', tab: 'community', q: '', reports: {} };
 const isOwn = d => d.created_by && S.user && d.created_by === S.user.id;
 async function loadStarters(force = false) {
   if (ST.loading || (ST.list && !force)) return;
@@ -26,7 +26,7 @@ async function loadStarters(force = false) {
     if (isAdmin()) { try { ST.reports = {}; (await rpcOrThrow('admin_starter_reports') || []).forEach(r => { ST.reports[r.starter_id] = r; }); } catch (e) { console.warn('reports', e); } }
   } catch (e) { ST.err = e.message; ST.list = ST.list || []; }
   ST.loading = false;
-  if (NAV.sub && (NAV.sub.name === 'starters' || NAV.sub.name === 'admin')) softRender();
+  if ((NAV.sub ? NAV.sub.name : NAV.tab) === 'starters' || NAV.sub?.name === 'admin') softRender();
 }
 function viewStarters() {
   loadStarters();
@@ -39,7 +39,7 @@ function viewStarters() {
       <span class="s">${d.n} thẻ${d.level ? ' · ' + esc(d.level) : ''}${comm && d.owner_name ? ' · bởi ' + esc(d.owner_name) : ''}${d.description ? ' · ' + esc(d.description) : ''}</span></span>
     ${isOwn(d) ? `<button class="btn danger" data-act="commUnpublish" data-id="${d.id}">Gỡ</button>`
       : `${comm ? `<button class="btn" data-act="commReport" data-id="${d.id}" aria-label="Báo cáo bộ thẻ" title="Báo cáo">⚑</button>` : ''}<button class="btn primary" data-act="addStarter" data-id="${d.id}">Thêm</button>`}</div>`;
-  return `<div class="page">${pageTop(comm ? 'Cộng đồng' : 'Bộ thẻ mẫu', true)}
+  return `<div class="page">${pageTop(comm ? 'Cộng đồng' : 'Bộ thẻ mẫu', !isTopTab())}
   <div class="row" style="gap:6px;margin:0 0 10px">${tab('official', 'Bộ mẫu')}${tab('community', 'Cộng đồng')}</div>
   <p class="mute small" style="margin:0 2px 12px">${comm ? 'Bộ thẻ do người dùng khác chia sẻ. "Thêm" tạo bản sao riêng của bạn, thẻ trùng sẽ dùng lại thẻ bạn đã có. Muốn chia sẻ bộ của mình: mở bộ thẻ → Sửa → Đăng lên cộng đồng.' : 'Bộ thẻ có sẵn do quản trị viên biên soạn. Thêm vào là bạn có bản sao riêng để sửa và ôn tập; thẻ trùng với thẻ bạn đã có sẽ được dùng lại.'}</p>
   ${comm ? `<input class="search" id="st-q" placeholder="Tìm bộ thẻ cộng đồng…" value="${esc(ST.q)}" style="margin-bottom:10px">` : ''}

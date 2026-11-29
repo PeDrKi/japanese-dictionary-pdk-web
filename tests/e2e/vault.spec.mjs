@@ -18,7 +18,7 @@ export default async ({ session }) => {
     await page.click('#tabs [data-tab=today]');
     check('Hôm nay: thẻ trong kho không tính đến hạn (còn 日 + あ = 2)', (await page.locator('.hero h2').innerText()).startsWith('2 thẻ'), await page.locator('.hero h2').innerText());
     // 3) tab Kho: xem, tìm kiếm, đưa ra
-    await page.click('#tabs [data-tab=vault]'); await page.waitForSelector('[data-act=vaultOpen]');
+    await page.evaluate(() => ACT.sub({ dataset: { name: 'vault' } })); await page.waitForSelector('[data-act=vaultOpen]');
     check('tab Kho liệt kê kho với số thẻ', (await page.locator('[data-act=vaultOpen]').innerText()).includes('2 thẻ'));
     await page.click('[data-act=vaultOpen]'); await page.waitForSelector('#vlist');
     check('trong kho thấy 2 thẻ', (await page.locator('#vlist .item').count()) === 2);
@@ -33,7 +33,7 @@ export default async ({ session }) => {
     await page.keyboard.press('Escape'); await page.waitForTimeout(150);
     await page.evaluate(() => { document.querySelectorAll('.scrim').forEach(s => s.remove()); });
     // 4) đưa ra: giữ nguyên bộ thẻ + tiến độ
-    await page.click('#tabs [data-tab=vault]'); await page.click('[data-act=vaultOpen]');
+    await page.evaluate(() => ACT.sub({ dataset: { name: 'vault' } })); await page.click('[data-act=vaultOpen]');
     await page.click('[data-act=vaultSelAll]'); await page.click('[data-act=vaultOut]'); await page.waitForTimeout(500);
     d = await db(); const c1 = d.cards.find(c => c.character === '食べる');
     check('đưa ra: vault_id về null, giữ trạng thái + số lần học + bộ thẻ', d.cards.every(c => !c.vault_id) && c1.study_count === 5 && c1.status === 'learning' && d.deck_cards.length === 1 && d.deck_cards[0].card_id === c1.id);
@@ -68,7 +68,7 @@ export default async ({ session }) => {
   // Xóa kho: thẻ ra khỏi kho; trùng tên bị chặn; schema cũ
   await session({ ...SEED, vaults: [{ id: 'v1', user_id: '11111111-1111-4111-8111-111111111111', name: 'Khó', icon: '🔥', sort_order: 0, version: 1, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }],
     cards: SEED.cards.map(c => c.character === '水' ? { ...c, vault_id: 'v1' } : c) }, async ({ page, check, db, errors }) => {
-    await page.waitForSelector('#view'); await page.click('#tabs [data-tab=vault]'); await page.click('[data-act=vaultNew]'); await page.fill('#vn [name=name]', 'khó'); await page.click('#vn [type=submit]'); await page.waitForTimeout(400);
+    await page.waitForSelector('#view'); await page.evaluate(() => ACT.sub({ dataset: { name: 'vault' } })); await page.click('[data-act=vaultNew]'); await page.fill('#vn [name=name]', 'khó'); await page.click('#vn [type=submit]'); await page.waitForTimeout(400);
     check('tạo kho trùng tên (không phân biệt hoa thường) bị chặn', (await db()).vaults.length === 1 && (await page.locator('.toast').last().innerText()).includes('Đã có kho'));
     await page.keyboard.press('Escape'); await page.evaluate(() => document.querySelectorAll('.scrim').forEach(s => s.remove()));
     await page.click('[data-act=vaultOpen]'); await page.click('[data-act=vaultEdit]'); await page.click('[data-act=vaultDel]'); await page.waitForSelector('#cf-ok');
@@ -89,7 +89,7 @@ export default async ({ session }) => {
     check('bộ thẻ biến khỏi tab Bộ thẻ', !(await page.locator('#view').innerText()).includes('Từ vựng N5'));
     await page.click('#tabs [data-tab=cards]'); await page.waitForSelector('#cardlist');
     check('thẻ của bộ cũng ẩn khỏi thư viện (còn 3)', (await page.locator('#cardlist .item').count()) === 3);
-    await page.click('#tabs [data-tab=vault]'); await page.waitForSelector('[data-act=vaultOpen]'); await page.click('[data-act=vaultOpen]'); await page.waitForSelector('#vdecks');
+    await page.evaluate(() => ACT.sub({ dataset: { name: 'vault' } })); await page.waitForSelector('[data-act=vaultOpen]'); await page.click('[data-act=vaultOpen]'); await page.waitForSelector('#vdecks');
     check('trong Kho thấy bộ thẻ, không lặp thẻ lẻ', (await page.locator('#vdecks .item').count()) === 1 && (await page.locator('#vlist .item').count()) === 0, await page.locator('#vlist').innerText());
     await page.click('[data-act=vaultDeckOut]'); await page.waitForTimeout(700);
     d = await db();
@@ -100,7 +100,7 @@ export default async ({ session }) => {
   }, { name: 'kho thẻ: chuyển cả bộ thẻ' });
 
   await session({ ...SEED, oldSchema: true }, async ({ page, check, errors }) => {
-    await page.waitForSelector('#view'); await page.click('#tabs [data-tab=vault]');
+    await page.waitForSelector('#view'); await page.evaluate(() => ACT.sub({ dataset: { name: 'vault' } }));
     check('máy chủ chưa nâng schema: tab Kho báo cần nâng cấp, app vẫn dùng được', (await page.locator('#view').innerText()).includes('schema.sql') && !(await page.$('[data-act=vaultNew]')));
     await page.click('#tabs [data-tab=cards]'); await page.waitForSelector('#cardlist');
     check('thư viện vẫn đủ 4 thẻ', (await page.locator('#cardlist .item').count()) === 4);

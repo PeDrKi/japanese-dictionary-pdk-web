@@ -4,6 +4,8 @@ const DECK = 'd0000000-0000-4000-8000-000000000001', ME = '11111111-1111-4111-81
 export default async ({ session }) => {
   await session(SEED, async ({ page, check, errors }) => {
     await page.waitForSelector('#view');
+    await page.click('#tabs [data-tab=starters]'); await page.waitForSelector('#st-q');
+    check('🌐 Cộng đồng ở thanh bên mở màn cộng đồng, không có nút ←', (await page.locator('#tabs [data-tab=starters]').innerText()).includes('🌐') && (await page.locator('.topbar [data-act=back]').count()) === 0);
     await page.evaluate(id => openDeckForm(id), DECK); await page.waitForSelector('[data-act=pubDeck]');
     await page.click('[data-act=pubDeck]'); await page.waitForSelector('#pubf');
     await page.fill('#pubf [name=title]', 'Bộ thử cộng đồng'); await page.fill('#pubf [name=who]', 'Người thử');
