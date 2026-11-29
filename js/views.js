@@ -90,7 +90,7 @@ function selectBar() {
   const n = FILT.sel.size;
   return `<div class="selbar"><button class="btn ghost" data-act="selAll">${n ? `Đã chọn ${n}` : 'Chọn tất cả'}</button>
     <button class="btn" data-act="bulkFav" ${n ? '' : 'disabled'}>★</button>
-    <button class="btn" data-act="bulkDeck" ${n ? '' : 'disabled'}>Vào bộ thẻ</button><button class="btn" data-act="bulkVault" ${n ? '' : 'disabled'}>Kho</button><button class="btn" data-act="bulkConj" ${n ? '' : 'disabled'}>Chia ĐT</button><button class="btn danger" data-act="bulkDel" ${n ? '' : 'disabled'}>Xóa</button></div>`;
+    <button class="btn" data-act="bulkDeck" ${n ? '' : 'disabled'}>Vào bộ thẻ</button><button class="btn" data-act="bulkVault" ${n ? '' : 'disabled'}>Kho</button><button class="btn" data-act="bulkConj" ${n ? '' : 'disabled'}>Chia ĐT</button>${S.me ? `<button class="btn" data-act="pubCards" ${n ? '' : 'disabled'}>🌐 Đăng</button>` : ''}<button class="btn danger" data-act="bulkDel" ${n ? '' : 'disabled'}>Xóa</button></div>`;
 }
 function cardsBody() {
   const list = currentList(), pages = pageMode() === 'pages';
@@ -187,6 +187,7 @@ function openCardDetail(id) {
     ${cmpDetail(c)}
     <div class="sp"></div>
     <div class="grid2"><button class="btn" data-act="editCard" data-id="${id}">Sửa</button><button class="btn" data-act="favCard" data-id="${id}">${c.is_favorite ? '★ Bỏ yêu thích' : '☆ Yêu thích'}</button>
+    ${S.conjOk && c.type !== 'kanji' && verbFromCard(c) && cardVerbGrp(c) ? `<button class="btn" data-act="cardToConj" data-id="${id}">活 Chuyển sang Chia động từ</button>` : ''}
     ${c.type === 'kanji' || [...c.character].some(ch => ch >= '一' && ch <= '鿿') ? `<button class="btn" data-act="decompose" data-ch="${esc(c.character)}">Tách bộ</button>` : ''}
     <button class="btn" data-act="cardRadicals" data-id="${id}">部 Bộ thủ</button>
     ${S.vaultOk ? (c.vault_id ? `<button class="btn" data-act="vaultOutOne" data-id="${id}">Đưa ra khỏi kho</button>` : `<button class="btn" data-act="vaultOne" data-id="${id}">Cất vào kho</button>`) : ''}
@@ -202,6 +203,7 @@ function cmpDetail(c) {
     <button class="btn small" style="margin-top:8px" data-act="compound" data-ch="${esc(c.character)}">Ghép với kanji khác</button>`;
 }
 ACT.cmpGo = el => { _cd?.close(); openCardDetail(el.dataset.id); };
+ACT.cardToConj = el => { _cd?.close(); FILT.sel = new Set([el.dataset.id]); ACT.bulkConj(); };   // dùng lại hộp thoại "Thêm vào Chia động từ" (kiểm tra nhóm trước khi thêm)
 ACT.editCard = el => { _cd?.close(); openCardForm(el.dataset.id); };
 ACT.favCard = async el => { await guard(() => toggleFavorite([el.dataset.id])); _cd?.close(); render(); };
 ACT.delCard = async el => { if (!await confirmBox('Chuyển thẻ này vào thùng rác?', 'Xóa', true)) return; await guard(() => softDeleteCards([el.dataset.id]), 'Đã chuyển vào thùng rác'); _cd?.close(); render(); };
@@ -296,6 +298,7 @@ function openCardForm(id, preset = {}) {
         saved = r.row;
       } else saved = await addCard(data, form._newId || (form._newId = uuid7()));   // id cố định cho form: bấm Lưu lại sau lỗi giữa chừng không tạo thẻ thứ 2
       await setCardDecks(saved.id, [...form._deckSel]); rememberDecks([...form._deckSel]);
+      const nc = await autoConjCards([saved]); if (nc) note += ` · đã thêm ${nc} động từ vào Chia động từ`;
       return true;
     });
     form._busy = false; if (sb_) sb_.disabled = false;
@@ -488,6 +491,7 @@ function openDeckForm(id) {
     ${iconPicker(d.icon)}
     <div class="field"><span>Màu</span><div class="row wrap">${DECK_COLORS.map(i => `<button type="button" class="chip ${d.color === i ? 'on' : ''}" data-act="dfPick" data-k="color" data-v="${i}" style="background:${i};width:34px;height:34px;padding:0;border-color:${d.color === i ? 'var(--text)' : 'transparent'}" aria-label="${i}"></button>`).join('')}</div></div>
     ${S.cats.length ? `<label class="field"><span>Danh mục</span><select name="category_id"><option value="">Chưa phân loại</option>${S.cats.map(c => `<option value="${c.id}" ${d.category_id === c.id ? 'selected' : ''}>${esc(c.icon || '')} ${esc(c.name)}</option>`).join('')}</select></label>` : ''}
+    ${id && S.me ? `<button type="button" class="btn" data-act="pubDeck" data-id="${id}" style="width:100%;margin-bottom:8px">🌐 Đăng lên cộng đồng</button>` : ''}
     ${id && deckVaultOk() ? '<button type="button" class="btn" data-act="dfStash" style="width:100%;margin-bottom:8px">Chuyển cả bộ thẻ này vào kho</button>' : ''}<div class="row">${id ? '<button type="button" class="btn danger" data-act="dfDelete">Xóa</button>' : ''}<button type="button" class="btn grow" data-close>Hủy</button><button class="btn primary grow">Lưu</button></div></form>`);
   const base = id ? { ...d } : null;
   const f = s.$('#df'); f._v = { color: d.color }; f._id = id; f._s = s;
@@ -556,7 +560,7 @@ function viewMore() {
     + act('名', 'Nhóm từ riêng', S.groupOk ? `${allNameGroups().filter(g => groupCards(g.key).length).length} nhóm đang dùng · chọn màu, thêm trường` : 'Cần nâng cấp schema', 'groups'))}
   ${sec('Thêm thẻ',
     act('速', 'Nhập nhanh', 'Dán nhiều dòng "chữ - nghĩa"', 'quickAdd')
-    + link('組', 'Bộ thẻ mẫu', 'Từ vựng, kanji có sẵn', 'starters')
+    + link('組', 'Bộ thẻ mẫu & cộng đồng', 'Bộ có sẵn và bộ do người dùng chia sẻ', 'starters')
     + act('入', 'Nhập / xuất CSV', 'Excel, Anki, …', 'csvTools')
     + act('移', 'Nhập từ bản desktop', 'Chuyển japanese.db lên web', 'importDb'))}
   ${sec('Dữ liệu',

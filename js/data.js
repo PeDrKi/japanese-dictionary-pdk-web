@@ -257,7 +257,7 @@ async function addCardsBulk(list) {
     if (out.length) { S.cards.push(...out); reindex(); e.message += ` (đã thêm được ${out.length}/${rows.length} thẻ trước khi lỗi; thử lại sẽ bỏ qua các thẻ đã có)`; }
     throw e;
   }
-  S.cards.push(...out); reindex(); return out;
+  S.cards.push(...out); reindex(); await autoConjCards(out); return out;
 }
 // Sửa hẹp (chỉ vài trường, giá trị tuyệt đối) — an toàn không cần so sánh version, không đụng trường khác
 async function updateCards(ids, patch) {
@@ -487,15 +487,29 @@ async function fillConj({ verbIds = null, formIds = null, overwrite = false } = 
   }
   return rows.length;
 }
-// Thẻ động từ trong thư viện chưa có trong bảng: [{ card, masu, grp }]
-function conjCandidates() {
+// Nhóm động từ của thẻ: từ loại chính, hoặc từ loại của một nghĩa phụ (vd. 学: danh từ + động từ nhóm 1); 0 nếu không phải động từ
+const cardVerbGrp = c => { const g = p => ({ verb1: 1, verb2: 2, verb3: 3 })[p] || 0; return g(c.pos) || (sensesOf(c).map(x => g(x.pos)).find(Boolean) || 0); };
+// Thẻ động từ chưa có trong bảng Chia động từ: [{ card, masu, grp }]
+function conjCandidates(cards = liveCards()) {
   const have = new Set(S.conj_verbs.map(v => v.masu)), out = [];
-  for (const c of liveCards()) {
-    const grp = { verb1: 1, verb2: 2, verb3: 3 }[c.pos]; if (!grp) continue;
+  for (const c of cards) {
+    const grp = cardVerbGrp(c); if (!grp) continue;
     const masu = dictToMasu(c.character, grp) || dictToMasu(c.reading_kana, grp); if (!masu || have.has(masu)) continue;
     have.add(masu); out.push({ card: c, masu, grp });
   }
   return out;
+}
+// Tự thêm động từ của các thẻ vừa lưu vào bảng Chia động từ + tự điền các thể (bật / tắt ở màn Chia động từ). Lỗi ở đây không làm hỏng việc lưu thẻ.
+// Mặc định tắt: thẻ động từ chỉ ở tab Thẻ, chuyển sang Chia động từ khi bạn bấm
+const autoConjOn = () => { try { return localStorage.getItem('jp_autoconj') === '1'; } catch { return false; } };
+async function autoConjCards(cards) {
+  if (!S.conjOk || !autoConjOn()) return 0;
+  try {
+    const cand = conjCandidates((cards || []).filter(c => c && !c.deleted_at && !c.vault_id)); if (!cand.length) return 0;
+    const vs = await addConjVerbs(cand.map(c => ({ masu: c.masu, meaning_vi: c.card.meaning_vi, grp: c.grp })));
+    if (S.conj_forms.some(f => f.kind)) await fillConj({ verbIds: vs.map(v => v.id) });
+    return vs.length;
+  } catch (e) { console.warn('autoConj', e); return 0; }
 }
 
 // ── Bản dịch ────────────────────────────────────────────────────────────────

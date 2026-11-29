@@ -30,7 +30,8 @@ function viewConj() {
   return `<div class="page wide">${pageTop('Chia động từ', !isTopTab(), S.conjOk ? '<button class="btn primary" data-act="newConjVerb">+ Động từ</button>' : '')}
   ${S.conjOk ? `<div class="search"><input class="input" id="cq" type="search" placeholder="Tìm động từ, nghĩa hoặc thể đã chia…" value="${esc(CFILT.search)}" autocomplete="off" aria-label="Tìm động từ"></div>
   <div class="chips" style="margin-top:8px;flex-wrap:wrap">${chip('', 'Tất cả')}${chip('1', 'Nhóm 1')}${chip('2', 'Nhóm 2')}${chip('3', 'Nhóm 3')}
-    <span class="grow" style="min-width:8px"></span><button class="chip" data-act="conjCols">Cột…</button><button class="chip" data-act="conjImport">Lấy từ thẻ</button><button class="chip" data-act="conjFillAll">Tự điền ô trống</button></div>` : ''}
+    <span class="grow" style="min-width:8px"></span><button class="chip" data-act="conjCols">Cột…</button><button class="chip" data-act="conjImport">Lấy từ thẻ</button><button class="chip" data-act="conjFillAll">Tự điền ô trống</button></div>
+  <label class="row small mute" style="margin-top:8px;gap:8px"><input type="checkbox" data-act="conjAuto" ${autoConjOn() ? 'checked' : ''} style="width:18px;height:18px"> Tự thêm thẻ động từ mới khi lưu thẻ (và điền các thể)</label>` : ''}
   <div id="conjbody">${conjTable()}</div></div>`;
 }
 const redrawConj = () => { const b = $('#conjbody'); if (b) { const w = $('.conjwrap', b); const t = w ? w.scrollTop : 0, l = w ? w.scrollLeft : 0; b.innerHTML = conjTable(); const n = $('.conjwrap', b); if (n) { n.scrollTop = t; n.scrollLeft = l; } } };
@@ -152,6 +153,7 @@ ACT.conjFillAll = async () => {
   if (!S.conj_verbs.length || !S.conj_forms.some(f => f.kind)) return toast('Cần có động từ và cột có loại thể để tự điền', true);
   const n = await guard(() => fillConj()); if (n !== undefined) { toast(n ? `Đã điền ${n} ô trống` : 'Không còn ô nào cần điền'); render(); }
 };
+ACT.conjAuto = el => { try { localStorage.setItem('jp_autoconj', el.checked ? '1' : '0'); } catch {} toast(el.checked ? 'Đã bật tự thêm động từ' : 'Đã tắt tự thêm động từ'); };
 ACT.conjImport = () => {
   const cand = conjCandidates();
   if (!cand.length) return toast('Không có thẻ động từ mới. (Thẻ cần có từ loại Động từ nhóm 1 / 2 / 3.)');

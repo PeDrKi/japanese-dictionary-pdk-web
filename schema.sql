@@ -925,5 +925,159 @@ grant execute on function public.jp_sync_sig() to authenticated;
 create or replace function public.jp_schema_version() returns integer
 language sql stable as $$ select 16 $$;
 
+-- ============================================================================
+-- PHIÊN BẢN 17 — Chế độ cộng đồng: người dùng tự đăng bộ thẻ của mình cho mọi người dùng đã đăng nhập
+--   Dùng lại bảng starter_decks / starter_cards (kind = 'community'). Đăng = CHỤP LẠI nội dung (không lộ thẻ riêng,
+--   ghi chú, nguồn, tiến độ ôn, thẻ trong kho). Người khác chỉ xem và "Thêm" thành BẢN SAO độc lập vào tài khoản họ.
+--   Người đăng gỡ / đăng lại được; báo cáo: ≥ 3 người báo → tự ẩn chờ quản trị viên xem; admin ẩn / xóa được.
+-- ============================================================================
+alter table public.starter_decks add column if not exists kind text not null default 'official';
+alter table public.starter_decks drop constraint if exists starter_decks_kind_check;
+alter table public.starter_decks add constraint starter_decks_kind_check check (kind in ('official', 'community'));
+alter table public.starter_decks add column if not exists owner_name text;
+alter table public.starter_decks add column if not exists source_deck uuid;
+alter table public.starter_decks add column if not exists updated_at timestamptz not null default now();
+create unique index if not exists starter_decks_community_src on public.starter_decks (created_by, source_deck)
+  where kind = 'community' and source_deck is not null;
+
+-- Người đăng vẫn thấy bộ của mình kể cả khi bị ẩn
+drop policy if exists "read starters" on public.starter_decks;
+create policy "read starters" on public.starter_decks for select to authenticated
+  using (jp_is_active() and (published or jp_is_admin() or created_by = auth.uid()));
+drop policy if exists "read starter cards" on public.starter_cards;
+create policy "read starter cards" on public.starter_cards for select to authenticated
+  using (jp_is_active() and exists (select 1 from starter_decks d where d.id = deck_id
+         and (d.published or jp_is_admin() or d.created_by = auth.uid())));
+
+create table if not exists public.starter_reports (
+  id         uuid primary key default gen_random_uuid(),
+  starter_id uuid not null references public.starter_decks(id) on delete cascade,
+  reporter   uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  reason     text not null check (length(btrim(reason)) between 1 and 300),
+  created_at timestamptz not null default now(),
+  unique (starter_id, reporter)
+);
+alter table public.starter_reports enable row level security;
+drop policy if exists "admin read reports" on public.starter_reports;
+create policy "admin read reports" on public.starter_reports for select to authenticated using (jp_is_admin());
+-- Ghi: chỉ qua report_starter()
+
+-- Xóa tài khoản → xóa luôn các bộ cộng đồng của người đó
+create or replace function public.jp_drop_community_decks() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin delete from starter_decks where kind = 'community' and created_by = old.id; return old; end $$;
+drop trigger if exists trg_drop_community on auth.users;
+create trigger trg_drop_community before delete on auth.users for each row execute function public.jp_drop_community_decks();
+
+-- Số thẻ của từng bộ mẫu / cộng đồng (tính ở máy chủ, tuân theo RLS)
+create or replace function public.starter_counts() returns table (deck_id uuid, n bigint)
+language sql stable set search_path = public as $$ select deck_id, count(*) from starter_cards group by deck_id $$;
+
+-- Đăng (hoặc đăng lại = thay nội dung) bộ thẻ CỦA MÌNH lên cộng đồng
+create or replace function public.publish_community_deck(p_deck uuid, p_title text default null, p_description text default null,
+                                                         p_display_name text default null, p_level text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); d decks; sid uuid; n int; ttl text; dsc text; who text; others int;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  select * into d from decks where id = p_deck and user_id = me and deleted_at is null;
+  if not found then raise exception 'Không tìm thấy bộ thẻ của bạn (hãy đồng bộ rồi thử lại)'; end if;
+  select count(*) into n from deck_cards dc join cards c on c.id = dc.card_id
+   where dc.deck_id = p_deck and dc.deleted_at is null and c.deleted_at is null and c.user_id = me and c.vault_id is null;
+  if n < 1 then raise exception 'Bộ thẻ chưa có thẻ nào để đăng (thẻ trong kho riêng không được đăng)'; end if;
+  if n > 2000 then raise exception 'Bộ thẻ quá lớn (tối đa 2000 thẻ) — hãy chia nhỏ'; end if;
+  ttl := left(coalesce(nullif(btrim(p_title), ''), d.name), 80);
+  dsc := left(nullif(btrim(coalesce(p_description, d.description, '')), ''), 300);
+  who := left(coalesce(nullif(btrim(p_display_name), ''), (select split_part(email, '@', 1) from auth.users where id = me), 'Ẩn danh'), 40);
+  select id into sid from starter_decks where kind = 'community' and created_by = me and source_deck = p_deck;
+  select count(*) into others from starter_decks where kind = 'community' and created_by = me and source_deck is distinct from p_deck;
+  if sid is null and others >= 30 then raise exception 'Mỗi người đăng tối đa 30 bộ — hãy gỡ bớt bộ cũ'; end if;
+  if sid is not null then
+    update starter_decks set name = ttl, description = dsc, icon = d.icon, color = d.color, level = nullif(p_level, ''),
+           owner_name = who, updated_at = now() where id = sid;
+    delete from starter_cards where deck_id = sid;
+  else
+    insert into starter_decks (name, description, icon, color, level, kind, owner_name, source_deck, created_by, published)
+    values (ttl, dsc, d.icon, d.color, nullif(p_level, ''), 'community', who, p_deck, me, true) returning id into sid;
+  end if;
+  insert into starter_cards (deck_id, type, character, reading_on, reading_kun, reading_kana, reading_hanviet, romaji,
+                             meaning_vi, meaning_en, example_jp, example_vi, stroke_count, jlpt_level, pos, sort_order)
+  select sid, c.type, c.character, c.reading_on, c.reading_kun, c.reading_kana, c.reading_hanviet, c.romaji,
+         c.meaning_vi, c.meaning_en, c.example_jp, c.example_vi, c.stroke_count, c.jlpt_level, c.pos,
+         row_number() over (order by dc.added_at, c.created_at)
+  from deck_cards dc join cards c on c.id = dc.card_id
+  where dc.deck_id = p_deck and dc.deleted_at is null and c.deleted_at is null and c.user_id = me and c.vault_id is null;
+  return sid;
+end $$;
+
+-- Đăng một nhóm thẻ được chọn (không cần bộ thẻ): tạo bộ cộng đồng mới từ các thẻ đã chọn
+create or replace function public.publish_community_cards(p_cards uuid[], p_title text, p_description text default null,
+                                                          p_display_name text default null, p_level text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); sid uuid; n int; ttl text; dsc text; who text; others int;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  ttl := left(nullif(btrim(coalesce(p_title, '')), ''), 80);
+  if ttl is null then raise exception 'Hãy đặt tiêu đề cho bộ thẻ'; end if;
+  select count(*) into n from cards c where c.id = any(p_cards) and c.user_id = me and c.deleted_at is null and c.vault_id is null;
+  if n < 1 then raise exception 'Chưa chọn thẻ nào đăng được (hãy đồng bộ; thẻ trong kho riêng không được đăng)'; end if;
+  if n > 2000 then raise exception 'Tối đa 2000 thẻ mỗi bộ'; end if;
+  select count(*) into others from starter_decks where kind = 'community' and created_by = me;
+  if others >= 30 then raise exception 'Mỗi người đăng tối đa 30 bộ — hãy gỡ bớt bộ cũ'; end if;
+  dsc := left(nullif(btrim(coalesce(p_description, '')), ''), 300);
+  who := left(coalesce(nullif(btrim(p_display_name), ''), (select split_part(email, '@', 1) from auth.users where id = me), 'Ẩn danh'), 40);
+  insert into starter_decks (name, description, icon, color, level, kind, owner_name, source_deck, created_by, published)
+  values (ttl, dsc, '🗂', '#4A90D9', nullif(p_level, ''), 'community', who, null, me, true) returning id into sid;
+  insert into starter_cards (deck_id, type, character, reading_on, reading_kun, reading_kana, reading_hanviet, romaji,
+                             meaning_vi, meaning_en, example_jp, example_vi, stroke_count, jlpt_level, pos, sort_order)
+  select sid, c.type, c.character, c.reading_on, c.reading_kun, c.reading_kana, c.reading_hanviet, c.romaji,
+         c.meaning_vi, c.meaning_en, c.example_jp, c.example_vi, c.stroke_count, c.jlpt_level, c.pos,
+         row_number() over (order by c.created_at)
+  from cards c where c.id = any(p_cards) and c.user_id = me and c.deleted_at is null and c.vault_id is null;
+  return sid;
+end $$;
+
+-- Gỡ bộ cộng đồng (người đăng, hoặc admin)
+create or replace function public.unpublish_community_deck(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Chưa đăng nhập'; end if;
+  delete from starter_decks where id = p_id and kind = 'community' and (created_by = auth.uid() or jp_is_admin());
+  if not found then raise exception 'Không tìm thấy bộ thẻ hoặc bạn không có quyền gỡ'; end if;
+end $$;
+
+-- Báo cáo bộ cộng đồng; đủ 3 người báo → tự ẩn chờ admin xem
+create or replace function public.report_starter(p_id uuid, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); n int;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  if coalesce(btrim(p_reason), '') = '' then raise exception 'Hãy nhập lý do báo cáo'; end if;
+  if not exists (select 1 from starter_decks where id = p_id and kind = 'community' and published and created_by is distinct from me) then
+    raise exception 'Không báo cáo được bộ thẻ này'; end if;
+  insert into starter_reports (starter_id, reason) values (p_id, left(btrim(p_reason), 300))
+    on conflict (starter_id, reporter) do update set reason = excluded.reason, created_at = now();
+  select count(*) into n from starter_reports where starter_id = p_id;
+  if n >= 3 then update starter_decks set published = false where id = p_id; end if;
+end $$;
+
+create or replace function public.admin_starter_reports() returns table (starter_id uuid, n bigint, reasons text[])
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not jp_is_admin() then raise exception 'Không có quyền quản trị'; end if;
+  return query select r.starter_id, count(*), array_agg(r.reason order by r.created_at desc) from starter_reports r group by r.starter_id;
+end $$;
+
+revoke execute on function public.publish_community_cards(uuid[], text, text, text, text), public.publish_community_deck(uuid, text, text, text, text), public.unpublish_community_deck(uuid),
+  public.report_starter(uuid, text), public.admin_starter_reports(), public.starter_counts() from public, anon;
+grant execute on function public.publish_community_cards(uuid[], text, text, text, text), public.publish_community_deck(uuid, text, text, text, text), public.unpublish_community_deck(uuid),
+  public.report_starter(uuid, text), public.admin_starter_reports(), public.starter_counts() to authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 17 $$;
+
 -- Báo cho API nạp lại cấu trúc mới ngay (cột version, hàm log_study)
 notify pgrst, 'reload schema';

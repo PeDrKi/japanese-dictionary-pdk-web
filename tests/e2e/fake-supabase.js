@@ -97,6 +97,36 @@
     jp_sync_sig: () => ({ data: 'sig-' + DB.n, error: null }),
     jp_me: () => ({ data: [DB.me], error: null }),
     log_study: logStudy,
+    // Chế độ cộng đồng (schema 17) — mô phỏng đơn giản hành vi của các hàm máy chủ
+    starter_counts: () => { const n = {}; DB.starter_cards.forEach(c => { n[c.deck_id] = (n[c.deck_id] || 0) + 1; }); return { data: Object.entries(n).map(([deck_id, c]) => ({ deck_id, n: c })), error: null }; },
+    publish_community_deck: a => {
+      const d = DB.decks.find(x => x.id === a.p_deck && !x.deleted_at); if (!d) return err('Không tìm thấy bộ thẻ của bạn');
+      const ids = DB.deck_cards.filter(x => x.deck_id === d.id && !x.deleted_at).map(x => x.card_id);
+      const cs = DB.cards.filter(c => ids.includes(c.id) && !c.deleted_at && !c.vault_id); if (!cs.length) return err('Bộ thẻ chưa có thẻ nào để đăng');
+      let sd = DB.starter_decks.find(x => x.kind === 'community' && x.created_by === USER.id && x.source_deck === d.id);
+      if (sd) { DB.starter_cards = DB.starter_cards.filter(c => c.deck_id !== sd.id); Object.assign(sd, { name: a.p_title || d.name, description: a.p_description, owner_name: a.p_display_name || 'test', level: a.p_level }); }
+      else { sd = { id: 'sd-' + (DB.starter_decks.length + 1), name: a.p_title || d.name, description: a.p_description, icon: d.icon, color: d.color, level: a.p_level, kind: 'community', owner_name: a.p_display_name || 'test', source_deck: d.id, created_by: USER.id, published: true, created_at: nowIso() }; DB.starter_decks.push(sd); }
+      cs.forEach((c, i) => DB.starter_cards.push({ id: 'sc-' + sd.id + '-' + i, deck_id: sd.id, type: c.type, character: c.character, meaning_vi: c.meaning_vi, sort_order: i }));
+      bump(); return { data: sd.id, error: null };
+    },
+    publish_community_cards: a => {
+      const cs = DB.cards.filter(c => (a.p_cards || []).includes(c.id) && !c.deleted_at && !c.vault_id); if (!cs.length) return err('Chưa chọn thẻ nào đăng được');
+      const sd = { id: 'sd-c' + (DB.starter_decks.length + 1), name: a.p_title, description: a.p_description, icon: '🗂', color: '#4A90D9', level: a.p_level, kind: 'community', owner_name: a.p_display_name || 'test', source_deck: null, created_by: USER.id, published: true, created_at: nowIso() };
+      DB.starter_decks.push(sd); cs.forEach((c, i) => DB.starter_cards.push({ id: 'sc-' + sd.id + '-' + i, deck_id: sd.id, type: c.type, character: c.character, meaning_vi: c.meaning_vi, sort_order: i })); bump(); return { data: sd.id, error: null };
+    },
+    unpublish_community_deck: a => { const sd = DB.starter_decks.find(x => x.id === a.p_id && x.kind === 'community' && x.created_by === USER.id); if (!sd) return err('Không tìm thấy bộ thẻ hoặc bạn không có quyền gỡ'); DB.starter_decks = DB.starter_decks.filter(x => x !== sd); DB.starter_cards = DB.starter_cards.filter(c => c.deck_id !== sd.id); return { data: null, error: null }; },
+    report_starter: a => { const sd = DB.starter_decks.find(x => x.id === a.p_id && x.kind === 'community'); if (!sd || sd.created_by === USER.id) return err('Không báo cáo được bộ thẻ này'); (DB.reports = DB.reports || []).push({ id: a.p_id, reason: a.p_reason }); return { data: null, error: null }; },
+    import_starter_deck: a => {
+      const sd = DB.starter_decks.find(x => x.id === a.p_starter && x.published); if (!sd) return err('Không tìm thấy bộ thẻ mẫu');
+      const did = 'imp-' + (DB.decks.length + 1); let added = 0, linked = 0;
+      DB.decks.push({ id: did, user_id: USER.id, name: sd.name, description: sd.description, icon: sd.icon, color: sd.color, category_id: null, vault_id: null, created_at: nowIso(), updated_at: nowIso(), deleted_at: null });
+      for (const r of DB.starter_cards.filter(c => c.deck_id === sd.id)) {
+        let c = DB.cards.find(x => x.type === r.type && x.character === r.character && !x.deleted_at);
+        if (!c) { c = { id: 'ic-' + (DB.cards.length + 1), user_id: USER.id, type: r.type, character: r.character, meaning_vi: r.meaning_vi, version: 1, study_count: 0, status: 'new', srs_interval: 1, srs_ease: 2.5, created_at: nowIso(), updated_at: nowIso(), deleted_at: null, vault_id: null }; DB.cards.push(c); added++; } else linked++;
+        DB.deck_cards.push({ id: 'idc-' + DB.deck_cards.length, user_id: USER.id, deck_id: did, card_id: c.id, added_at: nowIso(), updated_at: nowIso(), deleted_at: null });
+      }
+      bump(); return { data: { deck_id: did, name: sd.name, added, linked }, error: null };
+    },
   };
   window.supabase = {
     createClient() {
