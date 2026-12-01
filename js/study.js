@@ -40,6 +40,7 @@ function viewStudyLauncher() {
   ${sourceSelect('sc-src', SC.src)}
   ${liveDecks().length ? `<label class="field"><span>Bộ thẻ</span><select id="sc-deck"><option value="">Tất cả</option>${liveDecks().map(d => `<option value="${d.id}" ${SC.deck === d.id ? 'selected' : ''}>${esc(d.icon || '')} ${esc(d.name)}</option>`).join('')}</select></label>` : ''}
   <div class="row wrap" style="margin-bottom:6px"><button class="chip ${SC.fav ? 'on' : ''}" data-act="scFav">★ Chỉ yêu thích</button></div></details>
+  ${S.grammarOk ? '<button class="btn block" data-act="gStudyOpen" style="margin:12px 0 4px">📘 Ôn ngữ pháp (lật thẻ · điền chỗ trống · ghép thẻ ↔ mẫu)</button>' : ''}
   <div class="startbar"><div class="grow"><b class="jp" style="font-size:20px">${SC.mode === 'match' ? n : SC.limit && n > SC.limit ? SC.limit : n}</b> <span class="mute small">thẻ${SC.mode !== 'match' && SC.limit && n > SC.limit ? ` (trong ${n} thẻ phù hợp)` : ' phù hợp'}${SC.mode === 'match' && n < 2 ? ' — cần ≥ 2' : ''}</span>${n ? '' : '<div class="small mute">Không có thẻ khớp — thử bỏ bớt bộ lọc.</div>'}</div>
   <button class="btn primary" data-act="scStart" ${n >= (SC.mode === 'match' ? 2 : 1) ? '' : 'disabled'} style="min-height:48px;padding:0 26px;font-size:16px">Bắt đầu ôn</button></div></div>`;
 }

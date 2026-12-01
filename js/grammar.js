@@ -15,7 +15,7 @@ function grammarBody() {
     : emptyBox('文', 'Chưa có mẫu ngữ pháp nào', 'Bấm nút + để lưu mẫu câu đầu tiên, vd 〜てから (sau khi…).')) }</div>`;
 }
 function viewGrammar() {
-  return `<div class="page">${pageTop('Ngữ pháp', !isTopTab(), S.grammarOk ? '<button class="btn primary" data-act="newGrammar">+ Thêm</button>' : '')}
+  return `<div class="page">${pageTop('Ngữ pháp', !isTopTab(), S.grammarOk ? '<button class="btn" data-act="gStudyOpen">🎯 Ôn</button> <button class="btn primary" data-act="newGrammar">+ Thêm</button>' : '')}
   <div class="search"><input class="input" id="gq" type="search" placeholder="Tìm mẫu câu, nghĩa, ví dụ…" value="${esc(GFILT.search)}" autocomplete="off" aria-label="Tìm ngữ pháp"></div>
   <div class="chips" style="margin-top:8px"><button class="chip ${GFILT.jlpt ? '' : 'on'}" data-act="gramLevel" data-v="">Tất cả</button>${JLPT.map(j => `<button class="chip ${GFILT.jlpt === j ? 'on' : ''}" data-act="gramLevel" data-v="${j}">${j}</button>`).join('')}</div>
   <div id="grambody">${grammarBody()}</div>
@@ -38,6 +38,7 @@ function openGrammarSheet(id) {
     ${g.structure ? `<div class="card" style="margin-bottom:12px"><div class="small mute">Cấu tạo</div><div class="jp" style="font-size:18px;white-space:pre-wrap">${esc(g.structure)}</div></div>` : ''}
     ${g.explanation ? `<div style="margin-bottom:12px"><div class="small mute">Giải thích · cách dùng</div><div style="white-space:pre-wrap">${esc(g.explanation)}</div></div>` : ''}
     ${ex.length ? `<div class="small mute">Ví dụ</div><div class="list" style="margin-bottom:12px">${ex.map(e => `<div class="item" style="display:block"><div class="jp" style="font-size:17px">${esc(e.jp)}</div>${e.vi ? `<div class="s">${esc(e.vi)}</div>` : ''}</div>`).join('')}</div>` : ''}
+    ${(() => { const cs = grammarCards(g, ex); return cs.length ? `<div class="small mute">Từ trong thẻ của bạn xuất hiện ở ví dụ</div><div class="chips" style="flex-wrap:wrap;margin-bottom:12px">${cs.map(c => `<button class="chip jp" data-act="openCard" data-id="${c.id}">${esc(c.character)}${c.meaning_vi ? ' · ' + esc(c.meaning_vi.slice(0, 18)) : ''}</button>`).join('')}</div>` : ''; })()}
     <div class="row sheet-actions"><button class="btn danger" data-act="delGrammar" data-id="${id}">Xóa</button><button class="btn grow" data-close>Đóng</button><button class="btn primary grow" data-act="editGrammar" data-id="${id}">Sửa</button></div>`);
   window._gs = s;
 }

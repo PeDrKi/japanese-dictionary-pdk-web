@@ -44,6 +44,17 @@ export default async ({ session }) => {
     await page.evaluate(() => document.querySelector('#pubf').requestSubmit());
     await page.waitForFunction(() => __DB.starter_decks.some(x => x.name === 'Gói thẻ lẻ'));
     check('đăng thẻ đã chọn: tạo bộ cộng đồng mới chứa đúng các thẻ', await page.evaluate(() => { const d = __DB.starter_decks.find(x => x.name === 'Gói thẻ lẻ'); return d.kind === 'community' && __DB.starter_cards.filter(c => c.deck_id === d.id).length === S.cards.filter(c => c.type === 'vocab').length; }));
+    // đăng cả danh mục → người khác thêm cả danh mục (tạo lại danh mục)
+    await page.evaluate(() => { S.cats = [{ id: 'cat-x', user_id: __DB.me && '11111111-1111-4111-8111-111111111111', name: 'Danh mục thử', icon: '📚', sort_order: 0, deleted_at: null, version: 1 }]; __DB.deck_categories.push(S.cats[0]); S.decks.find(d => d.id === 'd0000000-0000-4000-8000-000000000001').category_id = 'cat-x'; __DB.decks.find(d => d.id === 'd0000000-0000-4000-8000-000000000001').category_id = 'cat-x'; });
+    await page.evaluate(() => ACT.pubCat({ dataset: { id: 'cat-x' } })); await page.waitForSelector('#pubf'); await page.check('#pubf [name=ok]');
+    await page.evaluate(() => document.querySelector('#pubf').requestSubmit());
+    await page.waitForFunction(() => __DB.starter_decks.some(x => x.category_name === 'Danh mục thử'));
+    check('đăng cả danh mục: bộ cộng đồng mang tên danh mục', await page.evaluate(() => __DB.starter_decks.filter(x => x.category_name === 'Danh mục thử' && x.kind === 'community').length === 1));
+    await page.evaluate(() => { const o = '22222222-2222-4222-8222-222222222222'; ['A', 'B'].forEach((n, i) => { __DB.starter_decks.push({ id: 'sd-cat' + i, name: 'Bộ ' + n, icon: '📘', color: '#4A90D9', kind: 'community', owner_name: 'Bạn C', created_by: o, published: true, category_name: 'Từ vựng bài 1', category_icon: '📖', created_at: new Date().toISOString() }); __DB.starter_cards.push({ id: 'sc-cat' + i, deck_id: 'sd-cat' + i, type: 'vocab', character: '猫' + i, meaning_vi: 'mèo', sort_order: 0 }); }); ST.list = null; });
+    await page.click('#tabs [data-tab=starters]'); await page.waitForSelector('[data-act=addStarterCat]');
+    await page.click('[data-act=addStarterCat]'); await page.waitForSelector('#cf-ok'); await page.click('#cf-ok');
+    await page.waitForFunction(() => S.cards.some(c => c.character === '猫1'), null, { timeout: 8000 });
+    check('Thêm cả danh mục: tạo 2 bộ + danh mục mới "Từ vựng bài 1" chứa chúng', await page.evaluate(() => { const c = __DB.deck_categories.find(x => x.name === 'Từ vựng bài 1'); return !!c && __DB.decks.filter(d => d.category_id === c.id).length === 2; }));
     check('không lỗi JS', errors.length === 0, errors.join('|'));
   }, { name: 'chế độ cộng đồng: đăng / báo cáo / nhập / gỡ' });
 };

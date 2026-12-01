@@ -400,7 +400,7 @@ end $$;
 create or replace function public.import_starter_deck(p_starter uuid) returns json
 language plpgsql security definer set search_path = public as $$
 declare s starter_decks; me uuid := auth.uid(); did uuid := gen_random_uuid(); nm text; k int := 1;
-        r starter_cards; cid uuid; added int := 0; linked int := 0;
+        r starter_cards; cid uuid; added int := 0; linked int := 0; catid uuid;
 begin
   if me is null then raise exception 'Chưa đăng nhập'; end if;
   if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
@@ -410,7 +410,16 @@ begin
   while exists (select 1 from decks where user_id = me and name = nm and deleted_at is null) loop
     k := k + 1; nm := s.name || ' (' || k || ')';
   end loop;
-  insert into decks (id, user_id, name, description, icon, color) values (did, me, nm, s.description, s.icon, s.color);
+  catid := null;
+  if coalesce(s.category_name, '') <> '' then
+    select id into catid from deck_categories where user_id = me and name = s.category_name;
+    if catid is null then
+      insert into deck_categories (user_id, name, icon, sort_order)
+      values (me, s.category_name, coalesce(s.category_icon, '🗂️'), coalesce((select max(sort_order) + 1 from deck_categories where user_id = me), 0))
+      returning id into catid;
+    end if;
+  end if;
+  insert into decks (id, user_id, name, description, icon, color, category_id) values (did, me, nm, s.description, s.icon, s.color, catid);
   for r in select * from starter_cards where deck_id = p_starter order by sort_order loop
     select id into cid from cards where user_id = me and type = r.type and character = r.character and deleted_at is null limit 1;
     if cid is null then
@@ -935,6 +944,8 @@ alter table public.starter_decks add column if not exists kind text not null def
 alter table public.starter_decks drop constraint if exists starter_decks_kind_check;
 alter table public.starter_decks add constraint starter_decks_kind_check check (kind in ('official', 'community'));
 alter table public.starter_decks add column if not exists owner_name text;
+alter table public.starter_decks add column if not exists category_name text;
+alter table public.starter_decks add column if not exists category_icon text;
 alter table public.starter_decks add column if not exists source_deck uuid;
 alter table public.starter_decks add column if not exists updated_at timestamptz not null default now();
 create unique index if not exists starter_decks_community_src on public.starter_decks (created_by, source_deck)
@@ -1008,7 +1019,41 @@ begin
          row_number() over (order by dc.added_at, c.created_at)
   from deck_cards dc join cards c on c.id = dc.card_id
   where dc.deck_id = p_deck and dc.deleted_at is null and c.deleted_at is null and c.user_id = me and c.vault_id is null;
+  update starter_decks set category_name = (select name from deck_categories where id = d.category_id and user_id = me),
+         category_icon = (select icon from deck_categories where id = d.category_id and user_id = me) where id = sid;
   return sid;
+end $$;
+
+-- Đăng cả danh mục: mọi bộ thẻ (có thẻ) trong danh mục thành các bộ cộng đồng; người thêm sẽ có lại danh mục đó
+create or replace function public.publish_community_category(p_category uuid, p_display_name text default null, p_level text default null) returns integer
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); d record; n int := 0;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not exists (select 1 from deck_categories where id = p_category and user_id = me) then
+    raise exception 'Không tìm thấy danh mục của bạn (hãy đồng bộ rồi thử lại)'; end if;
+  for d in select dk.id from decks dk where dk.user_id = me and dk.category_id = p_category and dk.deleted_at is null and dk.vault_id is null
+           and exists (select 1 from deck_cards dc join cards c on c.id = dc.card_id
+                        where dc.deck_id = dk.id and dc.deleted_at is null and c.deleted_at is null and c.vault_id is null)
+           order by dk.created_at loop
+    perform publish_community_deck(d.id, null, null, p_display_name, p_level);
+    n := n + 1;
+  end loop;
+  if n = 0 then raise exception 'Danh mục chưa có bộ thẻ nào có thẻ để đăng'; end if;
+  return n;
+end $$;
+
+-- Thêm cả danh mục của một người đăng: nhập mọi bộ cộng đồng đang hiện cùng (người đăng, tên danh mục)
+create or replace function public.import_starter_category(p_owner uuid, p_category text) returns json
+language plpgsql security definer set search_path = public as $$
+declare s record; r json; n int := 0; a int := 0; l int := 0;
+begin
+  if auth.uid() is null then raise exception 'Chưa đăng nhập'; end if;
+  for s in select id from starter_decks where kind = 'community' and published and created_by = p_owner and category_name = p_category order by created_at loop
+    r := import_starter_deck(s.id); n := n + 1; a := a + (r->>'added')::int; l := l + (r->>'linked')::int;
+  end loop;
+  if n = 0 then raise exception 'Không tìm thấy danh mục này'; end if;
+  return json_build_object('decks', n, 'added', a, 'linked', l);
 end $$;
 
 -- Đăng một nhóm thẻ được chọn (không cần bộ thẻ): tạo bộ cộng đồng mới từ các thẻ đã chọn
@@ -1071,9 +1116,9 @@ begin
   return query select r.starter_id, count(*), array_agg(r.reason order by r.created_at desc) from starter_reports r group by r.starter_id;
 end $$;
 
-revoke execute on function public.publish_community_cards(uuid[], text, text, text, text), public.publish_community_deck(uuid, text, text, text, text), public.unpublish_community_deck(uuid),
+revoke execute on function public.publish_community_category(uuid, text, text), public.import_starter_category(uuid, text), public.publish_community_cards(uuid[], text, text, text, text), public.publish_community_deck(uuid, text, text, text, text), public.unpublish_community_deck(uuid),
   public.report_starter(uuid, text), public.admin_starter_reports(), public.starter_counts() from public, anon;
-grant execute on function public.publish_community_cards(uuid[], text, text, text, text), public.publish_community_deck(uuid, text, text, text, text), public.unpublish_community_deck(uuid),
+grant execute on function public.publish_community_category(uuid, text, text), public.import_starter_category(uuid, text), public.publish_community_cards(uuid[], text, text, text, text), public.publish_community_deck(uuid, text, text, text, text), public.unpublish_community_deck(uuid),
   public.report_starter(uuid, text), public.admin_starter_reports(), public.starter_counts() to authenticated;
 
 create or replace function public.jp_schema_version() returns integer

@@ -36,9 +36,9 @@ function viewStarters() {
   const tab = (k, l) => `<button class="chip ${ST.tab === k ? 'on' : ''}" data-act="stTab" data-k="${k}">${l}</button>`;
   const row = d => `<div class="item"><span class="big jp" style="font-size:26px">${esc(d.icon || '')}</span>
     <span class="grow"><span class="t">${esc(d.name)}${isOwn(d) ? ' <span class="tag n3">Của bạn</span>' : ''}${d.published ? '' : ' <span class="tag n1">Đang ẩn</span>'}</span><br>
-      <span class="s">${d.n} thẻ${d.level ? ' · ' + esc(d.level) : ''}${comm && d.owner_name ? ' · bởi ' + esc(d.owner_name) : ''}${d.description ? ' · ' + esc(d.description) : ''}</span></span>
+      <span class="s">${d.n} thẻ${d.level ? ' · ' + esc(d.level) : ''}${comm && d.owner_name ? ' · bởi ' + esc(d.owner_name) : ''}${d.category_name ? ' · ' + esc(d.category_icon || '🗂️') + ' ' + esc(d.category_name) : ''}${d.description ? ' · ' + esc(d.description) : ''}</span></span>
     ${isOwn(d) ? `<button class="btn danger" data-act="commUnpublish" data-id="${d.id}">Gỡ</button>`
-      : `${comm ? `<button class="btn" data-act="commReport" data-id="${d.id}" aria-label="Báo cáo bộ thẻ" title="Báo cáo">⚑</button>` : ''}<button class="btn primary" data-act="addStarter" data-id="${d.id}">Thêm</button>`}</div>`;
+      : `${comm ? `<button class="btn" data-act="commReport" data-id="${d.id}" aria-label="Báo cáo bộ thẻ" title="Báo cáo">⚑</button>` : ''}${comm && d.category_name && d.published && (ST.list || []).filter(x => x.kind === 'community' && x.published && x.created_by === d.created_by && x.category_name === d.category_name).length > 1 ? `<button class="btn" data-act="addStarterCat" data-owner="${d.created_by}" data-cat="${esc(d.category_name)}" title="Thêm tất cả bộ thẻ cùng danh mục của người này">Cả danh mục</button>` : ''}<button class="btn primary" data-act="addStarter" data-id="${d.id}">Thêm</button>`}</div>`;
   return `<div class="page">${pageTop(comm ? 'Cộng đồng' : 'Bộ thẻ mẫu', !isTopTab())}
   <div class="row" style="gap:6px;margin:0 0 10px">${tab('official', 'Bộ mẫu')}${tab('community', 'Cộng đồng')}</div>
   <p class="mute small" style="margin:0 2px 12px">${comm ? 'Bộ thẻ do người dùng khác chia sẻ. "Thêm" tạo bản sao riêng của bạn, thẻ trùng sẽ dùng lại thẻ bạn đã có. Muốn chia sẻ bộ của mình: mở bộ thẻ → Sửa → Đăng lên cộng đồng.' : 'Bộ thẻ có sẵn do quản trị viên biên soạn. Thêm vào là bạn có bản sao riêng để sửa và ôn tập; thẻ trùng với thẻ bạn đã có sẽ được dùng lại.'}</p>
@@ -82,6 +82,33 @@ ACT.pubDeck = async el => {
     try { localStorage.setItem('jp_pubname', f.who || ''); } catch {}
     const ok = await guard(async () => { try { await rpcOrThrow('publish_community_deck', { p_deck: id, p_title: f.title, p_description: f.description, p_display_name: f.who, p_level: f.level || null }); } catch (er) { throw commErr(er); } }, old ? 'Đã cập nhật bản đã đăng' : 'Đã đăng lên cộng đồng');
     if (ok !== undefined) { s.close(); await loadStarters(true); render(); }
+  };
+};
+ACT.addStarterCat = async el => {
+  const owner = el.dataset.owner, cat = el.dataset.cat;
+  if (!await confirmBox(`Thêm tất cả bộ thẻ trong danh mục "${cat}" của người này? Danh mục cùng tên sẽ được tạo (hoặc dùng lại) trong tài khoản của bạn.`, 'Thêm cả danh mục')) return;
+  const r = await guard(async () => { try { return await rpcOrThrow('import_starter_category', { p_owner: owner, p_category: cat }); } catch (er) { throw commErr(er); } });
+  if (!r) return;
+  await guard(() => loadAll()); SYNC.last = Date.now();
+  toast(`Đã thêm ${r.decks} bộ thẻ: ${r.added} thẻ mới${r.linked ? `, ${r.linked} thẻ đã có nên dùng lại` : ''}`); render();
+};
+ACT.pubCat = async el => {
+  const id = el.dataset.id, c = S.cats.find(x => x.id === id); if (!c) return;
+  const ds = S.decks.filter(d => alive(d) && d.category_id === id && !d.vault_id && (S.cardsOfDeck.get(d.id) || []).length);
+  if (!ds.length) return toast('Danh mục chưa có bộ thẻ nào có thẻ để đăng', true);
+  let who = ''; try { who = localStorage.getItem('jp_pubname') || ''; } catch {}
+  const s = openSheet(`<h2>Đăng danh mục lên cộng đồng</h2>
+    <p class="mute small">Đăng <b>${esc(c.icon || '')} ${esc(c.name)}</b> gồm ${ds.length} bộ thẻ (${ds.reduce((n, d) => n + (S.cardsOfDeck.get(d.id) || []).length, 0)} thẻ). Người khác thêm được từng bộ hoặc cả danh mục. Chỉ đăng nghĩa, cách đọc, ví dụ — không đăng ghi chú, nguồn, tiến độ ôn. Bộ đã đăng trước đó sẽ được cập nhật.</p>
+    <form id="pubf" autocomplete="off">
+      <label class="field"><span>Tên hiển thị (để trống = phần đầu email)</span><input name="who" maxlength="40" value="${esc(who)}"></label>
+      <label class="field"><span>Trình độ</span><select name="level"><option value="">—</option>${JLPT.map(j => `<option>${j}</option>`).join('')}</select></label>
+      <label class="row small" style="gap:8px;align-items:flex-start;margin-bottom:10px"><input type="checkbox" name="ok" style="width:18px;height:18px;margin-top:2px"><span>Tôi có quyền chia sẻ nội dung này công khai và đồng ý cho người dùng khác xem, sao chép.</span></label>
+      <div class="row"><button type="button" class="btn grow" data-close>Hủy</button><button class="btn primary grow">Đăng</button></div></form>`);
+  s.$('#pubf').onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); if (!f.ok) return toast('Hãy tích xác nhận quyền chia sẻ', true);
+    try { localStorage.setItem('jp_pubname', f.who || ''); } catch {}
+    const n = await guard(async () => { try { return await rpcOrThrow('publish_community_category', { p_category: id, p_display_name: f.who, p_level: f.level || null }); } catch (er) { throw commErr(er); } }, 'Đã đăng danh mục lên cộng đồng');
+    if (n !== undefined) { s.close(); ST.list = null; render(); }
   };
 };
 ACT.pubCards = async () => {

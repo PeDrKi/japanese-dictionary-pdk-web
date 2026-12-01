@@ -518,7 +518,7 @@ ACT.dfDelete = async el => {
 };
 ACT.manageCats = () => {
   const draw = () => `<h2>Danh mục bộ thẻ</h2><div class="list">${S.cats.map(c => `<div class="item"><span style="font-size:22px">${esc(c.icon || '')}</span><b class="grow">${esc(c.name)}</b>
-    <button class="btn" data-act="catEdit" data-id="${c.id}">Sửa</button><button class="btn danger" data-act="catDel" data-id="${c.id}">Xóa</button></div>`).join('') || '<p class="mute">Chưa có danh mục.</p>'}</div>
+    ${S.me ? `<button class="btn" data-act="pubCat" data-id="${c.id}" title="Đăng cả danh mục lên cộng đồng">🌐</button>` : ''}<button class="btn" data-act="catEdit" data-id="${c.id}">Sửa</button><button class="btn danger" data-act="catDel" data-id="${c.id}">Xóa</button></div>`).join('') || '<p class="mute">Chưa có danh mục.</p>'}</div>
     <div class="sp"></div><button class="btn primary block" data-act="catEdit">+ Danh mục mới</button>`;
   const s = openSheet(draw(), { onClose: render }); window._cat = { s, draw };
 };

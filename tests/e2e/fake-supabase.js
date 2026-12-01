@@ -106,8 +106,19 @@
       let sd = DB.starter_decks.find(x => x.kind === 'community' && x.created_by === USER.id && x.source_deck === d.id);
       if (sd) { DB.starter_cards = DB.starter_cards.filter(c => c.deck_id !== sd.id); Object.assign(sd, { name: a.p_title || d.name, description: a.p_description, owner_name: a.p_display_name || 'test', level: a.p_level }); }
       else { sd = { id: 'sd-' + (DB.starter_decks.length + 1), name: a.p_title || d.name, description: a.p_description, icon: d.icon, color: d.color, level: a.p_level, kind: 'community', owner_name: a.p_display_name || 'test', source_deck: d.id, created_by: USER.id, published: true, created_at: nowIso() }; DB.starter_decks.push(sd); }
+      const cat = DB.deck_categories.find(x => x.id === d.category_id); sd.category_name = cat ? cat.name : null; sd.category_icon = cat ? cat.icon : null;
       cs.forEach((c, i) => DB.starter_cards.push({ id: 'sc-' + sd.id + '-' + i, deck_id: sd.id, type: c.type, character: c.character, meaning_vi: c.meaning_vi, sort_order: i }));
       bump(); return { data: sd.id, error: null };
+    },
+    publish_community_category: a => {
+      const ds = DB.decks.filter(d => d.category_id === a.p_category && !d.deleted_at && DB.deck_cards.some(x => x.deck_id === d.id && !x.deleted_at));
+      if (!ds.length) return err('Danh mục chưa có bộ thẻ nào có thẻ để đăng');
+      ds.forEach(d => RPC.publish_community_deck({ p_deck: d.id, p_display_name: a.p_display_name, p_level: a.p_level })); return { data: ds.length, error: null };
+    },
+    import_starter_category: a => {
+      const sds = DB.starter_decks.filter(x => x.kind === 'community' && x.published && x.created_by === a.p_owner && x.category_name === a.p_category);
+      if (!sds.length) return err('Không tìm thấy danh mục này'); let added = 0, linked = 0;
+      sds.forEach(x => { const r = RPC.import_starter_deck({ p_starter: x.id }).data; added += r.added; linked += r.linked; }); return { data: { decks: sds.length, added, linked }, error: null };
     },
     publish_community_cards: a => {
       const cs = DB.cards.filter(c => (a.p_cards || []).includes(c.id) && !c.deleted_at && !c.vault_id); if (!cs.length) return err('Chưa chọn thẻ nào đăng được');
@@ -119,7 +130,9 @@
     import_starter_deck: a => {
       const sd = DB.starter_decks.find(x => x.id === a.p_starter && x.published); if (!sd) return err('Không tìm thấy bộ thẻ mẫu');
       const did = 'imp-' + (DB.decks.length + 1); let added = 0, linked = 0;
-      DB.decks.push({ id: did, user_id: USER.id, name: sd.name, description: sd.description, icon: sd.icon, color: sd.color, category_id: null, vault_id: null, created_at: nowIso(), updated_at: nowIso(), deleted_at: null });
+      let cat = sd.category_name ? DB.deck_categories.find(x => x.name === sd.category_name && !x.deleted_at) : null;
+      if (sd.category_name && !cat) { cat = { id: 'cat-' + (DB.deck_categories.length + 1), user_id: USER.id, name: sd.category_name, icon: sd.category_icon || '🗂️', sort_order: DB.deck_categories.length, created_at: nowIso(), updated_at: nowIso(), deleted_at: null, version: 1 }; DB.deck_categories.push(cat); }
+      DB.decks.push({ id: did, user_id: USER.id, name: sd.name, description: sd.description, icon: sd.icon, color: sd.color, category_id: cat ? cat.id : null, vault_id: null, created_at: nowIso(), updated_at: nowIso(), deleted_at: null });
       for (const r of DB.starter_cards.filter(c => c.deck_id === sd.id)) {
         let c = DB.cards.find(x => x.type === r.type && x.character === r.character && !x.deleted_at);
         if (!c) { c = { id: 'ic-' + (DB.cards.length + 1), user_id: USER.id, type: r.type, character: r.character, meaning_vi: r.meaning_vi, version: 1, study_count: 0, status: 'new', srs_interval: 1, srs_ease: 2.5, created_at: nowIso(), updated_at: nowIso(), deleted_at: null, vault_id: null }; DB.cards.push(c); added++; } else linked++;
