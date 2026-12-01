@@ -1124,5 +1124,164 @@ grant execute on function public.publish_community_category(uuid, text, text), p
 create or replace function public.jp_schema_version() returns integer
 language sql stable as $$ select 17 $$;
 
+-- ============================================================================
+-- PHIÊN BẢN 18 — Đóng góp vào bộ thẻ cộng đồng: người khác ĐỀ XUẤT thêm / sửa thẻ, chủ bộ duyệt
+-- Chấp nhận → cập nhật bộ cộng đồng VÀ bộ thẻ gốc của chủ bộ (để lần đăng lại sau không làm mất đóng góp).
+-- Không ai sửa trực tiếp bộ của người khác: mọi thay đổi đi qua hàm suggest_starter_card / decide_suggestion.
+-- ============================================================================
+create table if not exists public.starter_suggestions (
+  id               uuid primary key default gen_random_uuid(),
+  starter_id       uuid not null references public.starter_decks(id) on delete cascade,
+  author           uuid not null references auth.users(id) on delete cascade,
+  author_name      text,
+  kind             text not null check (kind in ('add','edit')),
+  target_type      text,           -- chỉ khi sửa: thẻ gốc xác định bằng (loại + chữ) vì id thẻ đổi mỗi lần đăng lại
+  target_character text,
+  type             text not null check (type in ('kanji','hiragana','katakana','vocab')),
+  character        text not null,
+  reading_on text, reading_kun text, reading_kana text, reading_hanviet text, romaji text,
+  meaning_vi       text not null,
+  meaning_en text, example_jp text, example_vi text,
+  stroke_count integer, jlpt_level text, pos text,
+  note             text,
+  status           text not null default 'pending' check (status in ('pending','accepted','rejected','withdrawn')),
+  created_at       timestamptz not null default now(),
+  decided_at       timestamptz
+);
+create index if not exists starter_sug_deck on public.starter_suggestions (starter_id, status);
+create index if not exists starter_sug_author on public.starter_suggestions (author, status);
+alter table public.starter_suggestions enable row level security;
+drop policy if exists "read suggestions" on public.starter_suggestions;
+create policy "read suggestions" on public.starter_suggestions for select to authenticated
+  using (jp_is_active() and (author = auth.uid()
+         or exists (select 1 from starter_decks d where d.id = starter_id and d.created_by = auth.uid())));
+-- Ghi: chỉ qua suggest_starter_card / withdraw_suggestion / decide_suggestion
+
+create or replace function public.suggest_starter_card(p_starter uuid, p_card jsonb, p_target_type text default null,
+                                                       p_target_character text default null, p_note text default null,
+                                                       p_display_name text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); sd starter_decks; k text; ch text; mv text; sid uuid; who text; jl text; sc int; ty text;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  select * into sd from starter_decks where id = p_starter and kind = 'community' and published;
+  if not found then raise exception 'Không tìm thấy bộ cộng đồng này'; end if;
+  if sd.created_by = me then raise exception 'Đây là bộ của bạn — hãy sửa trực tiếp rồi đăng lại'; end if;
+  ty := p_card->>'type'; ch := btrim(coalesce(p_card->>'character', '')); mv := btrim(coalesce(p_card->>'meaning_vi', ''));
+  if ty is null or ty not in ('kanji','hiragana','katakana','vocab') then raise exception 'Loại thẻ không hợp lệ'; end if;
+  if ch = '' or length(ch) > 200 then raise exception 'Chữ/từ phải từ 1 đến 200 ký tự'; end if;
+  if mv = '' or length(mv) > 600 then raise exception 'Nghĩa tiếng Việt bắt buộc (tối đa 600 ký tự)'; end if;
+  foreach k in array array['reading_on','reading_kun','reading_kana','reading_hanviet','romaji','meaning_en','pos'] loop
+    if length(coalesce(p_card->>k, '')) > 300 then raise exception 'Trường % quá dài (tối đa 300 ký tự)', k; end if;
+  end loop;
+  if length(coalesce(p_card->>'example_jp', '')) > 600 or length(coalesce(p_card->>'example_vi', '')) > 600 then raise exception 'Ví dụ quá dài (tối đa 600 ký tự)'; end if;
+  jl := nullif(btrim(coalesce(p_card->>'jlpt_level', '')), '');
+  if jl is not null and jl not in ('N5','N4','N3','N2','N1') then raise exception 'JLPT không hợp lệ'; end if;
+  begin sc := nullif(p_card->>'stroke_count', '')::int; exception when others then raise exception 'Số nét không hợp lệ'; end;
+  if sc is not null and (sc < 0 or sc > 60) then raise exception 'Số nét không hợp lệ'; end if;
+  if p_target_type is null then
+    if exists (select 1 from starter_cards where deck_id = p_starter and type = ty and character = ch) then
+      raise exception 'Thẻ này đã có trong bộ — hãy đề xuất sửa thẻ đó'; end if;
+  else
+    if not exists (select 1 from starter_cards where deck_id = p_starter and type = p_target_type and character = p_target_character) then
+      raise exception 'Thẻ gốc không còn trong bộ (chủ bộ có thể đã cập nhật) — hãy tải lại'; end if;
+  end if;
+  if (select count(*) from starter_suggestions where author = me and starter_id = p_starter and status = 'pending') >= 10 then
+    raise exception 'Bạn đang có 10 đề xuất chờ duyệt ở bộ này — hãy đợi chủ bộ xử lý'; end if;
+  if (select count(*) from starter_suggestions where author = me and status = 'pending') >= 50 then
+    raise exception 'Bạn đang có quá nhiều đề xuất chờ duyệt'; end if;
+  if (select count(*) from starter_suggestions where starter_id = p_starter and status = 'pending') >= 200 then
+    raise exception 'Bộ này đang có quá nhiều đề xuất chờ duyệt'; end if;
+  who := left(coalesce(nullif(btrim(p_display_name), ''), (select split_part(email, '@', 1) from auth.users where id = me), 'Ẩn danh'), 40);
+  insert into starter_suggestions (starter_id, author, author_name, kind, target_type, target_character, type, character,
+      reading_on, reading_kun, reading_kana, reading_hanviet, romaji, meaning_vi, meaning_en, example_jp, example_vi,
+      stroke_count, jlpt_level, pos, note)
+  values (p_starter, me, who, case when p_target_type is null then 'add' else 'edit' end, p_target_type, p_target_character, ty, ch,
+      nullif(btrim(p_card->>'reading_on'), ''), nullif(btrim(p_card->>'reading_kun'), ''), nullif(btrim(p_card->>'reading_kana'), ''),
+      nullif(btrim(p_card->>'reading_hanviet'), ''), nullif(btrim(p_card->>'romaji'), ''), mv, nullif(btrim(p_card->>'meaning_en'), ''),
+      nullif(btrim(p_card->>'example_jp'), ''), nullif(btrim(p_card->>'example_vi'), ''), sc, jl, nullif(btrim(p_card->>'pos'), ''),
+      left(nullif(btrim(coalesce(p_note, '')), ''), 300))
+  returning id into sid;
+  return sid;
+end $$;
+
+create or replace function public.withdraw_suggestion(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  update starter_suggestions set status = 'withdrawn', decided_at = now() where id = p_id and author = auth.uid() and status = 'pending';
+  if not found then raise exception 'Không có đề xuất đang chờ để rút'; end if;
+end $$;
+
+-- Chủ bộ chấp nhận / từ chối. Chấp nhận: cập nhật bộ cộng đồng và bộ thẻ gốc (source_deck) của chủ bộ.
+create or replace function public.decide_suggestion(p_id uuid, p_accept boolean) returns json
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); sg starter_suggestions; sd starter_decks; oc starter_cards; cid uuid; local_ok boolean := false;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  select * into sg from starter_suggestions where id = p_id for update;
+  if not found or sg.status <> 'pending' then raise exception 'Đề xuất không còn chờ duyệt'; end if;
+  select * into sd from starter_decks where id = sg.starter_id;
+  if not found or sd.created_by <> me then raise exception 'Chỉ chủ bộ mới duyệt được đề xuất'; end if;
+  if not p_accept then
+    update starter_suggestions set status = 'rejected', decided_at = now() where id = p_id;
+    return json_build_object('status', 'rejected', 'local', false);
+  end if;
+  if sg.kind = 'add' then
+    if (select count(*) from starter_cards where deck_id = sd.id) >= 2000 then raise exception 'Bộ đã đủ 2000 thẻ'; end if;
+    if exists (select 1 from starter_cards where deck_id = sd.id and type = sg.type and character = sg.character) then
+      raise exception 'Thẻ này đã có trong bộ'; end if;
+    insert into starter_cards (deck_id, type, character, reading_on, reading_kun, reading_kana, reading_hanviet, romaji,
+                               meaning_vi, meaning_en, example_jp, example_vi, stroke_count, jlpt_level, pos, sort_order)
+    values (sd.id, sg.type, sg.character, sg.reading_on, sg.reading_kun, sg.reading_kana, sg.reading_hanviet, sg.romaji,
+            sg.meaning_vi, sg.meaning_en, sg.example_jp, sg.example_vi, sg.stroke_count, sg.jlpt_level, sg.pos,
+            coalesce((select max(sort_order) + 1 from starter_cards where deck_id = sd.id), 0));
+    if sd.source_deck is not null and exists (select 1 from decks where id = sd.source_deck and user_id = me and deleted_at is null) then
+      select id into cid from cards where user_id = me and type = sg.type and character = sg.character and deleted_at is null limit 1;
+      if cid is null then
+        insert into cards (user_id, type, character, reading_on, reading_kun, reading_kana, reading_hanviet, romaji,
+                           meaning_vi, meaning_en, example_jp, example_vi, stroke_count, jlpt_level, pos)
+        values (me, sg.type, sg.character, sg.reading_on, sg.reading_kun, sg.reading_kana, sg.reading_hanviet, sg.romaji,
+                sg.meaning_vi, sg.meaning_en, sg.example_jp, sg.example_vi, sg.stroke_count, sg.jlpt_level, sg.pos) returning id into cid;
+      end if;
+      insert into deck_cards (user_id, deck_id, card_id) values (me, sd.source_deck, cid)
+      on conflict (deck_id, card_id) do update set deleted_at = null, updated_at = now();
+      local_ok := true;
+    end if;
+  else
+    select * into oc from starter_cards where deck_id = sd.id and type = sg.target_type and character = sg.target_character;
+    if not found then raise exception 'Thẻ gốc không còn trong bộ'; end if;
+    if (sg.type <> oc.type or sg.character <> oc.character)
+       and exists (select 1 from starter_cards where deck_id = sd.id and type = sg.type and character = sg.character and id <> oc.id) then
+      raise exception 'Thẻ trùng với một thẻ khác trong bộ'; end if;
+    update starter_cards set type = sg.type, character = sg.character, reading_on = sg.reading_on, reading_kun = sg.reading_kun,
+           reading_kana = sg.reading_kana, reading_hanviet = sg.reading_hanviet, romaji = sg.romaji, meaning_vi = sg.meaning_vi,
+           meaning_en = sg.meaning_en, example_jp = sg.example_jp, example_vi = sg.example_vi, stroke_count = sg.stroke_count,
+           jlpt_level = sg.jlpt_level, pos = sg.pos where id = oc.id;
+    if sd.source_deck is not null then
+      select c.id into cid from cards c join deck_cards dc on dc.card_id = c.id and dc.deleted_at is null and dc.deck_id = sd.source_deck
+       where c.user_id = me and c.type = oc.type and c.character = oc.character and c.deleted_at is null limit 1;
+      if cid is not null then
+        update cards set type = sg.type, character = sg.character, reading_on = sg.reading_on, reading_kun = sg.reading_kun,
+               reading_kana = sg.reading_kana, reading_hanviet = sg.reading_hanviet, romaji = sg.romaji, meaning_vi = sg.meaning_vi,
+               meaning_en = sg.meaning_en, example_jp = sg.example_jp, example_vi = sg.example_vi, stroke_count = sg.stroke_count,
+               jlpt_level = sg.jlpt_level, pos = sg.pos where id = cid;
+        local_ok := true;
+      end if;
+    end if;
+  end if;
+  update starter_suggestions set status = 'accepted', decided_at = now() where id = p_id;
+  update starter_decks set updated_at = now() where id = sd.id;
+  return json_build_object('status', 'accepted', 'local', local_ok);
+end $$;
+
+revoke execute on function public.suggest_starter_card(uuid, jsonb, text, text, text, text), public.withdraw_suggestion(uuid),
+  public.decide_suggestion(uuid, boolean) from public, anon;
+grant execute on function public.suggest_starter_card(uuid, jsonb, text, text, text, text), public.withdraw_suggestion(uuid),
+  public.decide_suggestion(uuid, boolean) to authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 18 $$;
+
 -- Báo cho API nạp lại cấu trúc mới ngay (cột version, hàm log_study)
 notify pgrst, 'reload schema';

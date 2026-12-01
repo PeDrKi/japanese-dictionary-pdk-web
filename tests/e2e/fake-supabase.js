@@ -2,7 +2,7 @@
    Mô phỏng đủ phần của supabase-js mà app dùng: auth, from().select/insert/update/upsert/delete + eq/in/gte/order/range, rpc().
    Dữ liệu nằm trong window.__DB (test đọc/ghi trực tiếp để kiểm tra). Dữ liệu ban đầu: window.__SEED. */
 (() => {
-  const TABLES = ['cards', 'decks', 'deck_categories', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'study_sessions', 'starter_decks', 'starter_cards', 'grammar_points', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'card_groups'];
+  const TABLES = ['cards', 'decks', 'deck_categories', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'study_sessions', 'starter_decks', 'starter_cards', 'starter_suggestions', 'grammar_points', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'card_groups'];
   const seed = window.__SEED || {};
   const DB = window.__DB = { n: 0, calls: [], me: seed.me || { role: 'user', status: 'active' }, fail: null };
   for (const t of TABLES) DB[t] = JSON.parse(JSON.stringify(seed[t] || []));
@@ -119,6 +119,34 @@
       const sds = DB.starter_decks.filter(x => x.kind === 'community' && x.published && x.created_by === a.p_owner && x.category_name === a.p_category);
       if (!sds.length) return err('Không tìm thấy danh mục này'); let added = 0, linked = 0;
       sds.forEach(x => { const r = RPC.import_starter_deck({ p_starter: x.id }).data; added += r.added; linked += r.linked; }); return { data: { decks: sds.length, added, linked }, error: null };
+    },
+    suggest_starter_card: a => {
+      const sd = DB.starter_decks.find(x => x.id === a.p_starter && x.kind === 'community' && x.published); if (!sd) return err('Không tìm thấy bộ cộng đồng này');
+      if (sd.created_by === USER.id) return err('Đây là bộ của bạn — hãy sửa trực tiếp rồi đăng lại');
+      const c = a.p_card || {}; if (!c.character || !c.meaning_vi) return err('Nghĩa tiếng Việt bắt buộc');
+      if (!a.p_target_type && DB.starter_cards.some(x => x.deck_id === sd.id && x.type === c.type && x.character === c.character)) return err('Thẻ này đã có trong bộ — hãy đề xuất sửa thẻ đó');
+      const row = { id: 'sg-' + (DB.starter_suggestions.length + 1), starter_id: sd.id, author: USER.id, author_name: a.p_display_name || 'test', kind: a.p_target_type ? 'edit' : 'add', target_type: a.p_target_type || null, target_character: a.p_target_character || null, ...c, note: a.p_note, status: 'pending', created_at: nowIso() };
+      for (const k of Object.keys(row)) if (row[k] === '') row[k] = null;
+      DB.starter_suggestions.push(row); return { data: row.id, error: null };
+    },
+    withdraw_suggestion: a => { const r = DB.starter_suggestions.find(x => x.id === a.p_id && x.author === USER.id && x.status === 'pending'); if (!r) return err('Không có đề xuất đang chờ để rút'); r.status = 'withdrawn'; return { data: null, error: null }; },
+    decide_suggestion: a => {
+      const r = DB.starter_suggestions.find(x => x.id === a.p_id && x.status === 'pending'); if (!r) return err('Đề xuất không còn chờ duyệt');
+      const sd = DB.starter_decks.find(x => x.id === r.starter_id); if (!sd || sd.created_by !== USER.id) return err('Chỉ chủ bộ mới duyệt được đề xuất');
+      if (!a.p_accept) { r.status = 'rejected'; return { data: { status: 'rejected', local: false }, error: null }; }
+      const F = ['type', 'character', 'reading_on', 'reading_kun', 'reading_kana', 'reading_hanviet', 'romaji', 'meaning_vi', 'meaning_en', 'example_jp', 'example_vi', 'stroke_count', 'jlpt_level', 'pos'];
+      let local = false;
+      if (r.kind === 'add') {
+        DB.starter_cards.push({ id: 'sc-n' + DB.starter_cards.length, deck_id: sd.id, sort_order: 999, ...Object.fromEntries(F.map(k => [k, r[k]])) });
+        if (sd.source_deck) { let c = DB.cards.find(x => x.type === r.type && x.character === r.character && !x.deleted_at);
+          if (!c) { c = { id: 'oc-' + (DB.cards.length + 1), user_id: USER.id, version: 1, study_count: 0, status: 'new', srs_interval: 1, srs_ease: 2.5, created_at: nowIso(), updated_at: nowIso(), deleted_at: null, vault_id: null, ...Object.fromEntries(F.map(k => [k, r[k]])) }; DB.cards.push(c); }
+          DB.deck_cards.push({ id: 'odc-' + DB.deck_cards.length, user_id: USER.id, deck_id: sd.source_deck, card_id: c.id, added_at: nowIso(), updated_at: nowIso(), deleted_at: null }); local = true; }
+      } else {
+        const oc = DB.starter_cards.find(x => x.deck_id === sd.id && x.type === r.target_type && x.character === r.target_character); if (!oc) return err('Thẻ gốc không còn trong bộ');
+        const lc = DB.cards.find(x => x.type === oc.type && x.character === oc.character && !x.deleted_at);
+        F.forEach(k => { oc[k] = r[k]; }); if (lc) { F.forEach(k => { lc[k] = r[k]; }); lc.version++; lc.updated_at = nowIso(); local = true; }
+      }
+      r.status = 'accepted'; bump(); return { data: { status: 'accepted', local }, error: null };
     },
     publish_community_cards: a => {
       const cs = DB.cards.filter(c => (a.p_cards || []).includes(c.id) && !c.deleted_at && !c.vault_id); if (!cs.length) return err('Chưa chọn thẻ nào đăng được');

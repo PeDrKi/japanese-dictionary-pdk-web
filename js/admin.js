@@ -13,7 +13,7 @@ const ROLE_LABEL = { user: 'Người dùng', admin: 'Quản trị viên' };
 const fmtDate = s => s ? new Date(s).toLocaleDateString('vi-VN') : '—';
 
 // ── Bộ thẻ mẫu (cho mọi người dùng) ────────────────────────────────────────
-const ST = { list: null, loading: false, err: '', tab: 'community', q: '', reports: {} };
+const ST = { sug: [], sugOk: false, list: null, loading: false, err: '', tab: 'community', q: '', reports: {} };
 const isOwn = d => d.created_by && S.user && d.created_by === S.user.id;
 async function loadStarters(force = false) {
   if (ST.loading || (ST.list && !force)) return;
@@ -23,6 +23,7 @@ async function loadStarters(force = false) {
     if (error) throw new Error(error.message);
     const n = {}; try { (await rpcOrThrow('starter_counts') || []).forEach(r => { n[r.deck_id] = +r.n; }); } catch (e) { console.warn('starter_counts', e); }
     ST.list = (decks || []).map(d => ({ ...d, kind: d.kind || 'official', n: n[d.id] || 0 }));
+    { const q = await sb.from('starter_suggestions').select('*').order('created_at', { ascending: false }).range(0, 499); ST.sugOk = !q.error; ST.sug = q.error ? [] : (q.data || []); }
     if (isAdmin()) { try { ST.reports = {}; (await rpcOrThrow('admin_starter_reports') || []).forEach(r => { ST.reports[r.starter_id] = r; }); } catch (e) { console.warn('reports', e); } }
   } catch (e) { ST.err = e.message; ST.list = ST.list || []; }
   ST.loading = false;
@@ -37,6 +38,7 @@ function viewStarters() {
   const row = d => `<div class="item"><span class="big jp" style="font-size:26px">${esc(d.icon || '')}</span>
     <span class="grow"><span class="t">${esc(d.name)}${isOwn(d) ? ' <span class="tag n3">Của bạn</span>' : ''}${d.published ? '' : ' <span class="tag n1">Đang ẩn</span>'}</span><br>
       <span class="s">${d.n} thẻ${d.level ? ' · ' + esc(d.level) : ''}${comm && d.owner_name ? ' · bởi ' + esc(d.owner_name) : ''}${d.category_name ? ' · ' + esc(d.category_icon || '🗂️') + ' ' + esc(d.category_name) : ''}${d.description ? ' · ' + esc(d.description) : ''}</span></span>
+    <button class="btn" data-act="stView" data-id="${d.id}">Xem</button>${pendingFor(d) ? `<button class="btn primary" data-act="sugReview" data-id="${d.id}">Duyệt (${pendingFor(d)})</button>` : ''}
     ${isOwn(d) ? `<button class="btn danger" data-act="commUnpublish" data-id="${d.id}">Gỡ</button>`
       : `${comm ? `<button class="btn" data-act="commReport" data-id="${d.id}" aria-label="Báo cáo bộ thẻ" title="Báo cáo">⚑</button>` : ''}${comm && d.category_name && d.published && (ST.list || []).filter(x => x.kind === 'community' && x.published && x.created_by === d.created_by && x.category_name === d.category_name).length > 1 ? `<button class="btn" data-act="addStarterCat" data-owner="${d.created_by}" data-cat="${esc(d.category_name)}" title="Thêm tất cả bộ thẻ cùng danh mục của người này">Cả danh mục</button>` : ''}<button class="btn primary" data-act="addStarter" data-id="${d.id}">Thêm</button>`}</div>`;
   return `<div class="page">${pageTop(comm ? 'Cộng đồng' : 'Bộ thẻ mẫu', !isTopTab())}
