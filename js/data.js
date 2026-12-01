@@ -28,7 +28,7 @@ function initSupabase() {
 // ── State ───────────────────────────────────────────────────────────────────
 const S = { me: { role: 'user', status: 'active' },
   user: null, cards: [], decks: [], cats: [], deckCards: [], radicals: [], radCards: [], decomps: new Map(),
-  daily: [], sessTotal: 0, sessCorrect: 0, grammar_points: [], grammarOk: true, conj_forms: [], conj_verbs: [], conj_cells: [], conjMap: new Map(), conjOk: true, translations: [], transOk: true, vaults: [], vaultOk: true,
+  daily: [], sessTotal: 0, sessCorrect: 0, grammar_points: [], grammarOk: true, gcats: [], gcatsOk: false, conj_forms: [], conj_verbs: [], conj_cells: [], conjMap: new Map(), conjOk: true, translations: [], transOk: true, vaults: [], vaultOk: true,
   byId: new Map(), deckOfCard: new Map(), cardsOfDeck: new Map(), radOfCard: new Map(), cardsOfRad: new Map(),
 };
 const alive = x => !x.deleted_at;
@@ -85,6 +85,8 @@ async function loadAll(opts = {}) {
   // Ngữ pháp (schema v7): nếu máy chủ chưa chạy schema mới thì bỏ qua êm, phần còn lại của app vẫn dùng bình thường
   let gram = null; try { gram = await fetchAll('grammar_points', q => q.order('created_at', { ascending: false }).order('id')); } catch { gram = null; }
   S.grammar_points = gram || []; S.grammarOk = !!gram;
+  // Danh mục ngữ pháp (schema v19): chưa chạy schema mới thì bỏ qua êm
+  try { S.gcats = (await fetchAll('grammar_categories', q => q.order('sort_order'))).sort((a, b) => a.sort_order - b.sort_order); S.gcatsOk = true; } catch { S.gcats = []; S.gcatsOk = false; }
   // Bảng chia động từ (schema v10): chưa chạy schema mới thì bỏ qua êm
   try {
     const [cf, cv, cc] = await Promise.all([fetchAll('conj_forms', q => q.order('sort_order')), fetchAll('conj_verbs', q => q.order('sort_order')), fetchAll('conj_cells', q => q.order('verb_id'), 'form_id')]);
@@ -196,7 +198,7 @@ const EDIT_FIELDS = {
     'example_jp', 'example_vi', 'stroke_count', 'jlpt_level', 'status', 'is_favorite', 'source', 'notes', 'pos', 'name_kind', 'senses', 'extra'],
   decks: ['name', 'description', 'color', 'icon', 'category_id'],
   radicals: ['character', 'name', 'color'],
-  grammar_points: ['title', 'meaning_vi', 'structure', 'explanation', 'examples', 'jlpt_level'],
+  grammar_points: ['title', 'meaning_vi', 'structure', 'explanation', 'examples', 'jlpt_level', 'category_id'],
   translations: ['title', 'jp', 'vi', 'note', 'jlpt_level', 'glossary'],
 };
 function putLocal(table, row) {
@@ -366,11 +368,22 @@ async function saveGrammar(id, f, base, ask) {
   if (id) return saveMerged('grammar_points', id, base, f, ask);
   const [r] = await mut(sb.from('grammar_points').insert({ id: uuid7(), ...f }).select()); S.grammar_points.unshift(r); return { row: r };
 }
+// Danh mục ngữ pháp
+const gCatOf = g => g.category_id && S.gcats.some(c => c.id === g.category_id) ? g.category_id : null;
+async function saveGCat(id, f) {
+  if (id) { const [r] = await mut(sb.from('grammar_categories').update(f).eq('id', id).select()); if (r) Object.assign(S.gcats.find(d => d.id === id) || {}, r); }
+  else { const [r] = await mut(sb.from('grammar_categories').insert({ id: uuid7(), sort_order: S.gcats.length, ...f }).select()); S.gcats.push(r); }
+}
+async function deleteGCat(id) {
+  await mut(sb.from('grammar_categories').delete().eq('id', id));
+  S.gcats = S.gcats.filter(c => c.id !== id); S.grammar_points.forEach(g => { if (g.category_id === id) g.category_id = null; });
+}
 async function deleteGrammar(id) {
   await mut(sb.from('grammar_points').delete().eq('id', id)); S.grammar_points = S.grammar_points.filter(g => g.id !== id);
 }
-function filterGrammar({ search = '', jlpt = '' } = {}) {
+function filterGrammar({ search = '', jlpt = '', cat = '' } = {}) {
   let list = S.grammar_points.slice();
+  if (cat) list = list.filter(g => cat === '_none' ? !gCatOf(g) : g.category_id === cat);
   if (jlpt) list = list.filter(g => g.jlpt_level === jlpt);
   const toks = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (toks.length) list = list.filter(g => toks.every(t => ['title', 'meaning_vi', 'structure', 'explanation', 'examples'].some(k => (g[k] || '').toLowerCase().includes(t))));

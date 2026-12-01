@@ -1283,5 +1283,53 @@ grant execute on function public.suggest_starter_card(uuid, jsonb, text, text, t
 create or replace function public.jp_schema_version() returns integer
 language sql stable as $$ select 18 $$;
 
+-- ============================================================================
+-- PHIÊN BẢN 19 — Danh mục cho ngữ pháp (giống danh mục bộ thẻ): mỗi mẫu câu thuộc tối đa 1 danh mục
+-- ============================================================================
+create table if not exists public.grammar_categories (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name        text not null,
+  icon        text default '📘',
+  sort_order  integer not null default 0,
+  created_at  timestamptz not null default now(),
+  unique (user_id, name)
+);
+alter table public.grammar_categories drop constraint if exists gcats_len_chk;
+alter table public.grammar_categories add constraint gcats_len_chk check (length(name) between 1 and 200 and coalesce(length(icon), 0) <= 16);
+alter table public.grammar_categories enable row level security;
+drop policy if exists "own rows" on public.grammar_categories;
+create policy "own rows" on public.grammar_categories for all to authenticated
+  using (user_id = auth.uid() and public.jp_is_active())
+  with check (user_id = auth.uid() and public.jp_is_active());
+alter table public.grammar_points add column if not exists category_id uuid references public.grammar_categories(id) on delete set null;
+create index if not exists grammar_points_cat on public.grammar_points (category_id);
+
+create or replace function public.jp_sync_sig() returns text
+language sql stable set search_path = public as $$
+  select md5(concat_ws('|',
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from cards),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from decks),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from radicals),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from deck_cards),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from radical_cards),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from user_decompositions),
+    (select count(*)::text || coalesce(max(studied_at)::text, '') from study_sessions),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from grammar_points),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from conj_forms),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from conj_verbs),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from conj_cells),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from translations),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from vaults),
+    (select count(*)::text || coalesce(max(updated_at)::text, '') from card_groups),
+    (select coalesce(md5(string_agg(id::text || name || coalesce(icon, '') || sort_order::text, ',' order by id)), '') from deck_categories),
+    (select coalesce(md5(string_agg(id::text || name || coalesce(icon, '') || sort_order::text, ',' order by id)), '') from grammar_categories)
+  )) $$;
+revoke execute on function public.jp_sync_sig() from public, anon;
+grant execute on function public.jp_sync_sig() to authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 19 $$;
+
 -- Báo cho API nạp lại cấu trúc mới ngay (cột version, hàm log_study)
 notify pgrst, 'reload schema';

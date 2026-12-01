@@ -15,7 +15,7 @@ function fmtVal(field, v) {
   if (field === 'status') return STATUS_LABEL[v] || v;
   if (field === 'type') return TYPE_LABEL[v] || v;
   if (field === 'pos') return POS_LABEL[v] || '(không rõ)';
-  if (field === 'category_id') { const c = S.cats.find(x => x.id === v); return c ? c.name : '(danh mục khác)'; }
+  if (field === 'category_id') { const c = S.cats.find(x => x.id === v) || S.gcats.find(x => x.id === v); return c ? c.name : '(danh mục khác)'; }
   return String(v);
 }
 

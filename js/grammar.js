@@ -1,6 +1,6 @@
 /* grammar.js — trang "Ngữ pháp": lưu mẫu câu, cấu tạo, giải thích, ví dụ (Khác → Ngữ pháp, hoặc phím g) */
 'use strict';
-const GFILT = { search: '', jlpt: '' };
+const GFILT = { search: '', jlpt: '', cat: '' };
 
 function grammarRow(g) {
   const jl = safeJlpt(g.jlpt_level);
@@ -9,8 +9,13 @@ function grammarRow(g) {
 function grammarBody() {
   const list = filterGrammar(GFILT);
   if (!S.grammarOk) return emptyBox('文', 'Chưa bật tính năng Ngữ pháp', 'Cơ sở dữ liệu cần chạy lại <b>schema.sql</b> (bản 7) trong Supabase → SQL Editor. Xem README.');
+  const grouped = S.gcatsOk && S.gcats.length && !GFILT.cat;           // đang xem "Tất cả": chia nhóm theo danh mục
+  const rows = grouped
+    ? [...S.gcats.map(c => ({ t: `${c.icon || ''} ${c.name}`, l: list.filter(g => g.category_id === c.id) })), { t: 'Chưa phân loại', l: list.filter(g => !gCatOf(g)) }]
+        .filter(x => x.l.length).map(x => `<div class="small mute" style="margin:12px 2px 4px">${esc(x.t)} · ${x.l.length}</div>${x.l.map(grammarRow).join('')}`).join('')
+    : list.map(grammarRow).join('');
   return `<div class="mute small countrow"><span>${list.length}${list.length !== S.grammar_points.length ? ' / ' + S.grammar_points.length : ''} mẫu câu</span></div>
-  <div class="list" id="gramlist">${list.map(grammarRow).join('') || (GFILT.search || GFILT.jlpt
+  <div class="list" id="gramlist">${rows || (GFILT.search || GFILT.jlpt || GFILT.cat
     ? emptyBox('文', 'Không có mẫu câu khớp', 'Thử bỏ bộ lọc hoặc đổi từ khóa.')
     : emptyBox('文', 'Chưa có mẫu ngữ pháp nào', 'Bấm nút + để lưu mẫu câu đầu tiên, vd 〜てから (sau khi…).')) }</div>`;
 }
@@ -18,9 +23,38 @@ function viewGrammar() {
   return `<div class="page">${pageTop('Ngữ pháp', !isTopTab(), S.grammarOk ? '<button class="btn" data-act="gStudyOpen">🎯 Ôn</button> <button class="btn primary" data-act="newGrammar">+ Thêm</button>' : '')}
   <div class="search"><input class="input" id="gq" type="search" placeholder="Tìm mẫu câu, nghĩa, ví dụ…" value="${esc(GFILT.search)}" autocomplete="off" aria-label="Tìm ngữ pháp"></div>
   <div class="chips" style="margin-top:8px"><button class="chip ${GFILT.jlpt ? '' : 'on'}" data-act="gramLevel" data-v="">Tất cả</button>${JLPT.map(j => `<button class="chip ${GFILT.jlpt === j ? 'on' : ''}" data-act="gramLevel" data-v="${j}">${j}</button>`).join('')}</div>
+  ${gcatChips()}
   <div id="grambody">${grammarBody()}</div>
   ${S.grammarOk ? '<button class="fab" data-act="newGrammar" aria-label="Thêm mẫu ngữ pháp">+</button>' : ''}</div>`;
 }
+function gcatChips() {
+  if (!S.grammarOk || !S.gcatsOk) return '';
+  const chip = (v, l) => `<button class="chip ${GFILT.cat === v ? 'on' : ''}" data-act="gramCat" data-v="${v}">${l}</button>`;
+  return `<div class="chips" style="margin-top:6px;flex-wrap:wrap">${S.gcats.length ? chip('', 'Mọi danh mục') + S.gcats.map(c => chip(c.id, `${esc(c.icon || '')} ${esc(c.name)}`)).join('') + chip('_none', 'Chưa phân loại') : ''}<button class="chip" data-act="manageGCats">${S.gcats.length ? '⚙ Danh mục' : '+ Tạo danh mục'}</button></div>`;
+}
+ACT.gramCat = el => { GFILT.cat = el.dataset.v; render(); };
+ACT.manageGCats = () => {
+  const draw = () => `<h2>Danh mục ngữ pháp</h2><div class="list">${S.gcats.map(c => `<div class="item"><span style="font-size:22px">${esc(c.icon || '')}</span><b class="grow">${esc(c.name)}</b>
+    <button class="btn" data-act="gcatEdit" data-id="${c.id}">Sửa</button><button class="btn danger" data-act="gcatDel" data-id="${c.id}">Xóa</button></div>`).join('') || '<p class="mute">Chưa có danh mục.</p>'}</div>
+    <div class="sp"></div><button class="btn primary block" data-act="gcatEdit">+ Danh mục mới</button>`;
+  const s = openSheet(draw(), { onClose: render }); window._gcat = { s, draw };
+};
+const gcatRedraw = () => { if (window._gcat) window._gcat.s.sheet.innerHTML = '<div class="grab"></div>' + window._gcat.draw(); };
+ACT.gcatEdit = el => {
+  const id = el.dataset.id, c = id ? S.gcats.find(x => x.id === id) : { name: '', icon: '' };
+  const s = openSheet(`<h2>${id ? 'Sửa' : 'Thêm'} danh mục ngữ pháp</h2><form id="gcform"><label class="field"><span>Tên *</span><input name="name" value="${esc(c.name)}" maxlength="200" autofocus placeholder="vd. Giáo trình bài 12"></label>
+    ${iconPicker(c.icon || '')}
+    <div class="row"><button type="button" class="btn grow" data-close>Hủy</button><button class="btn primary grow">Lưu</button></div></form>`);
+  s.$('#gcform').addEventListener('submit', async e => {
+    e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)), name = x.name.trim(); if (!name) return;
+    if (S.gcats.some(g => g.id !== id && g.name === name)) return toast('Đã có danh mục tên này', true);
+    const ok = await guard(() => saveGCat(id, { name, icon: x.icon.trim() || '📘' })); if (ok !== undefined) { s.close(); gcatRedraw(); }
+  });
+};
+ACT.gcatDel = async el => {
+  if (!await confirmBox('Xóa danh mục? Các mẫu ngữ pháp bên trong chuyển về "Chưa phân loại".', 'Xóa', true)) return;
+  await guard(() => deleteGCat(el.dataset.id)); if (GFILT.cat === el.dataset.id) GFILT.cat = ''; gcatRedraw();
+};
 let gqTimer;
 document.addEventListener('input', e => {   // chỉ cập nhật danh sách, không dựng lại ô nhập (để bộ gõ tiếng Nhật không bị ngắt)
   if (e.target.id !== 'gq') return; clearTimeout(gqTimer);
@@ -34,6 +68,7 @@ function openGrammarSheet(id) {
   const g = S.grammar_points.find(x => x.id === id); if (!g) return;
   const jl = safeJlpt(g.jlpt_level), ex = parseExamples(g.examples);
   const s = openSheet(`<div class="row" style="align-items:flex-start;gap:10px"><h2 class="jp grow" style="margin:0 0 6px">${esc(g.title)}</h2>${jl ? `<span class="tag ${jl.toLowerCase()}">${jl}</span>` : ''}</div>
+    ${gCatOf(g) ? `<div class="small mute" style="margin-bottom:4px">${esc(S.gcats.find(c => c.id === g.category_id).icon || '')} ${esc(S.gcats.find(c => c.id === g.category_id).name)}</div>` : ''}
     ${g.meaning_vi ? `<p style="font-size:17px;margin:4px 0 12px">${esc(g.meaning_vi)}</p>` : ''}
     ${g.structure ? `<div class="card" style="margin-bottom:12px"><div class="small mute">Cấu tạo</div><div class="jp" style="font-size:18px;white-space:pre-wrap">${esc(g.structure)}</div></div>` : ''}
     ${g.explanation ? `<div style="margin-bottom:12px"><div class="small mute">Giải thích · cách dùng</div><div style="white-space:pre-wrap">${esc(g.explanation)}</div></div>` : ''}
@@ -57,6 +92,7 @@ function openGrammarForm(id, preset = {}) {
   <form id="gf" autocomplete="off">
     <label class="field" id="gw-title"><span>Mẫu câu *</span><input name="title" class="jp" style="font-size:20px" value="${v('title')}" maxlength="200" placeholder="〜てから" ${id ? '' : 'autofocus'}></label>
     <label class="field" id="gw-meaning"><span>Nghĩa / ý nghĩa *</span><input name="meaning_vi" value="${v('meaning_vi')}" maxlength="300" placeholder="Sau khi làm A thì làm B"></label>
+    ${S.gcatsOk && S.gcats.length ? `<label class="field"><span>Danh mục</span><select name="category_id"><option value="">Chưa phân loại</option>${S.gcats.map(c => `<option value="${c.id}" ${(id ? g.category_id : (GFILT.cat && GFILT.cat !== '_none' ? GFILT.cat : '')) === c.id ? 'selected' : ''}>${esc(c.icon || '')} ${esc(c.name)}</option>`).join('')}</select></label>` : ''}
     <label class="field"><span>Cấu tạo</span><input name="structure" class="jp" value="${v('structure')}" maxlength="300" placeholder="V-て + から"></label>
     <label class="field"><span>JLPT</span><select name="jlpt_level"><option value="">—</option>${JLPT.map(j => `<option ${g.jlpt_level === j ? 'selected' : ''}>${j}</option>`).join('')}</select></label>
     <label class="field"><span>Giải thích · cách dùng · lưu ý</span><textarea name="explanation" rows="4" maxlength="3000">${v('explanation')}</textarea></label>
@@ -71,7 +107,7 @@ function openGrammarForm(id, preset = {}) {
     if (!t || !m) return toast('Cần nhập mẫu câu và nghĩa', true);
     const dup = S.grammar_points.some(x => x.id !== id && x.title.trim() === t);
     if (dup && !await confirmBox(`Mẫu "${t}" đã có. Vẫn lưu thêm?`, 'Vẫn lưu')) return;
-    const data = { title: t, meaning_vi: m, structure: f.structure.trim() || null, explanation: f.explanation.trim() || null, examples: f.examples.trim() || null, jlpt_level: safeJlpt(f.jlpt_level) || null };
+    const data = { title: t, meaning_vi: m, structure: f.structure.trim() || null, explanation: f.explanation.trim() || null, examples: f.examples.trim() || null, jlpt_level: safeJlpt(f.jlpt_level) || null, ...(S.gcatsOk && S.gcats.length ? { category_id: f.category_id || null } : {}) };
     form._busy = true; let note = id ? 'Đã lưu' : 'Đã thêm mẫu ngữ pháp';
     const ok = await guard(async () => {
       const r = await saveGrammar(id, data, base, askConflict);

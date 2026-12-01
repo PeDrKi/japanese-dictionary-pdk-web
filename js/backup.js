@@ -3,7 +3,7 @@
    Khôi phục: chỉ THÊM phần còn thiếu, không ghi đè dữ liệu đang có — nên an toàn khi bấm nhầm hoặc khôi phục 2 lần. */
 'use strict';
 const BACKUP_FORMAT = 1;
-const BACKUP_TABLES = ['deck_categories', 'decks', 'cards', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'grammar_points', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'study_sessions'];
+const BACKUP_TABLES = ['deck_categories', 'decks', 'cards', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'grammar_categories', 'grammar_points', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'study_sessions'];
 const BACKUP_MAX_BYTES = 200 * 1024 * 1024;
 const BACKUP_STALE_DAYS = 30;
 
@@ -95,6 +95,11 @@ function planRestore(b, cur) {
   const rcs = link(D('radical_cards'), 'radical_id', radMap, radIds, cur.radCards || [], 'radical_id');
   const sess = D('study_sessions').map(clean).filter(s => cardIds.has(s.card_id) || (skip('study_sessions'), false));
 
+  // Danh mục ngữ pháp: trùng tên với danh mục đang có → dùng bản đang có; mẫu trỏ tới danh mục không còn → bỏ liên kết
+  const gcatByName = new Map((cur.gcats || []).map(c => [c.name, c.id])), gcatMap = new Map(), gcats = [];
+  for (const c of D('grammar_categories')) { const hit = gcatByName.get(c.name); if (hit && hit !== c.id) { gcatMap.set(c.id, hit); skip('grammar_categories'); continue; } gcats.push(clean(c)); }
+  const gcatOk = new Set([...(cur.gcats || []).map(c => c.id), ...gcats.map(c => c.id)]);
+  const gpoints = D('grammar_points').map(clean).map(g => { if (!('category_id' in g)) return g; const id = gcatMap.get(g.category_id) || g.category_id; return { ...g, category_id: gcatOk.has(id) ? id : null }; });
   const cfIds = new Set([...(cur.conjForms || []).map(x => x.id), ...D('conj_forms').map(x => x.id)]);
   const cvIds = new Set([...(cur.conjVerbs || []).map(x => x.id), ...D('conj_verbs').map(x => x.id)]);
   const cells = D('conj_cells').map(clean).filter(c => (cfIds.has(c.form_id) && cvIds.has(c.verb_id)) || (skip('conj_cells'), false));
@@ -102,7 +107,7 @@ function planRestore(b, cur) {
   return { tables: [
     ['deck_categories', cats, 'id'], ...(vaults.length ? [['vaults', vaults, 'id']] : []), ['decks', decks, 'id'], ['cards', cards, 'id'], ['deck_cards', dcs, 'id'],
     ['radicals', rads, 'id'], ['radical_cards', rcs, 'id'], ['user_decompositions', D('user_decompositions').map(clean), 'user_id,character'],
-    ['grammar_points', D('grammar_points').map(clean), 'id'],
+    ...(gcats.length ? [['grammar_categories', gcats, 'id']] : []), ['grammar_points', gpoints, 'id'],
     ['conj_forms', D('conj_forms').map(clean), 'id'], ['conj_verbs', D('conj_verbs').map(clean), 'id'], ['conj_cells', cells, 'verb_id,form_id'], ['translations', D('translations').map(clean), 'id'], ['study_sessions', sess, 'id'],
   ], skipped };
 }
@@ -129,7 +134,7 @@ async function fetchEverything() {
         : t === 'conj_cells' ? await fetchAll(t, q => q.order('verb_id'), 'form_id')
         : t === 'study_sessions' ? await fetchAll(t, q => q, 'id', 'id,card_id,result,studied_at')
         : await fetchAll(t);
-    } catch (e) { if (t === 'grammar_points' || t.startsWith('conj_') || t === 'translations' || t === 'vaults') data[t] = []; else throw e; }
+    } catch (e) { if (t === 'grammar_points' || t === 'grammar_categories' || t.startsWith('conj_') || t === 'translations' || t === 'vaults') data[t] = []; else throw e; }
   }
   return data;
 }
@@ -149,7 +154,7 @@ ACT.backupTools = () => {
     if (!await confirmBox(`Khôi phục ${c.cards} thẻ, ${c.decks} bộ thẻ, ${c.grammar_points} mẫu ngữ pháp, ${c.conj_verbs} động từ chia, ${c.translations} bản dịch, ${c.study_sessions} lượt ôn? Dữ liệu đang có được giữ nguyên.`, 'Khôi phục')) return;
     await guard(async () => {
       await flushQueue();
-      const plan = planRestore(b, { cats: S.cats, decks: S.decks, cards: S.cards, deckCards: S.deckCards, radicals: S.radicals, radCards: S.radCards, conjForms: S.conj_forms, conjVerbs: S.conj_verbs, vaults: S.vaults });
+      const plan = planRestore(b, { cats: S.cats, decks: S.decks, cards: S.cards, deckCards: S.deckCards, radicals: S.radicals, radCards: S.radCards, conjForms: S.conj_forms, conjVerbs: S.conj_verbs, vaults: S.vaults, gcats: S.gcats });
       let n = 0;
       for (const [t, rows, conflict] of plan.tables) {
         for (let i = 0; i < rows.length; i += 200) {

@@ -4,7 +4,7 @@
 
 const GS_MODES = [['flash', 'Lật thẻ', 'Xem mẫu → nhớ nghĩa, tự chấm'], ['quiz', 'Mẫu ↔ Nghĩa', 'Chọn nghĩa đúng của mẫu câu'],
   ['cloze', 'Điền chỗ trống', 'Câu ví dụ bị che mẫu, chọn mẫu đúng'], ['link', 'Ghép thẻ ↔ Mẫu', 'Từ trong thẻ của bạn nằm trong câu — câu dùng mẫu nào?']];
-const GS = { mode: 'quiz', jlpt: '', limit: 10 };
+const GS = { mode: 'quiz', jlpt: '', limit: 10, cat: '' };
 try { const v = LS.get('jp_gs', {}); if (GS_MODES.some(m => m[0] === v.mode)) GS.mode = v.mode; if (typeof v.jlpt === 'string') GS.jlpt = v.jlpt; if ([10, 20, 0].includes(v.limit)) GS.limit = v.limit; } catch {}
 
 // Các dạng của mẫu câu có thể xuất hiện trong câu: bỏ 〜/~/…, tách theo / ・ ／ 、, bỏ phần trong ngoặc
@@ -28,7 +28,7 @@ function grammarCards(g, exs = parseExamples(g.examples)) {
 const gMark = (sentence, c) => { const k = gKey(c), i = k ? sentence.indexOf(k) : -1; return i < 0 ? esc(sentence) : esc(sentence.slice(0, i)) + '<mark>' + esc(k) + '</mark>' + esc(sentence.slice(i + k.length)); };
 
 function gsPool(cfg) {
-  return S.grammar_points.filter(g => alive(g) && (!cfg.jlpt || g.jlpt_level === cfg.jlpt));
+  return S.grammar_points.filter(g => alive(g) && (!cfg.jlpt || g.jlpt_level === cfg.jlpt) && (!cfg.cat || (cfg.cat === '_none' ? !gCatOf(g) : g.category_id === cfg.cat)));
 }
 function gsQuestions(cfg) {
   const all = S.grammar_points.filter(alive), pool = shuffle(gsPool(cfg).slice()), qs = [];
@@ -65,13 +65,14 @@ ACT.gStudyOpen = () => {
     return `<h2>Ôn ngữ pháp</h2>
     <div class="field"><span>Kiểu ôn</span><div class="modes">${GS_MODES.map(([k, l, h]) => `<button class="modeopt${GS.mode === k ? ' on' : ''}" data-act="gsSet" data-k="mode" data-v="${k}"><b>${l}</b><small>${h}</small></button>`).join('')}</div></div>
     <div class="field"><span>Trình độ</span><div class="chips"><button class="chip ${GS.jlpt ? '' : 'on'}" data-act="gsSet" data-k="jlpt" data-v="">Tất cả</button>${JLPT.map(j => `<button class="chip ${GS.jlpt === j ? 'on' : ''}" data-act="gsSet" data-k="jlpt" data-v="${j}">${j}</button>`).join('')}</div></div>
+    ${S.gcatsOk && S.gcats.length ? `<div class="field"><span>Danh mục</span><div class="chips" style="flex-wrap:wrap"><button class="chip ${GS.cat ? '' : 'on'}" data-act="gsSet" data-k="cat" data-v="">Tất cả</button>${S.gcats.map(c => `<button class="chip ${GS.cat === c.id ? 'on' : ''}" data-act="gsSet" data-k="cat" data-v="${c.id}">${esc(c.icon || '')} ${esc(c.name)}</button>`).join('')}<button class="chip ${GS.cat === '_none' ? 'on' : ''}" data-act="gsSet" data-k="cat" data-v="_none">Chưa phân loại</button></div></div>` : ''}
     <div class="field"><span>Số câu mỗi lượt</span><div class="chips">${[10, 20, 0].map(v => `<button class="chip ${GS.limit === v ? 'on' : ''}" data-act="gsSet" data-k="limit" data-v="${v}">${v || 'Tất cả'}</button>`).join('')}</div></div>
     ${n ? '' : `<p class="mute small">${GS.mode === 'link' ? 'Chưa có mẫu nào có câu ví dụ chứa chữ của thẻ trong thư viện của bạn.' : GS.mode === 'cloze' ? 'Chưa có mẫu nào có câu ví dụ chứa đúng mẫu câu (cần ≥2 mẫu).' : 'Chưa đủ mẫu ngữ pháp để ôn kiểu này.'}</p>`}
     <div class="row sheet-actions"><button class="btn grow" data-close>Đóng</button><button class="btn primary grow" data-act="gsGo" ${n >= (GS.mode === 'flash' ? 1 : 1) ? '' : 'disabled'}>Bắt đầu (${GS.limit && n > GS.limit ? GS.limit : n} câu)</button></div>`;
   };
   const s = openSheet(draw()); window._gss = { s, draw };
 };
-ACT.gsSet = el => { const k = el.dataset.k; GS[k] = k === 'limit' ? +el.dataset.v : el.dataset.v; LS.set('jp_gs', GS); _gss.s.sheet.innerHTML = '<div class="grab"></div>' + _gss.draw(); };
+ACT.gsSet = el => { const k = el.dataset.k; GS[k] = k === 'limit' ? +el.dataset.v : el.dataset.v; LS.set('jp_gs', { mode: GS.mode, jlpt: GS.jlpt, limit: GS.limit }); _gss.s.sheet.innerHTML = '<div class="grab"></div>' + _gss.draw(); };
 ACT.gsGo = () => { const qs = gsQuestions(GS); if (!qs.length) return; _gss.s.close(); setTimeout(() => runGrammarStudy(GS.mode, qs), 120); };
 
 function runGrammarStudy(mode, qs) {

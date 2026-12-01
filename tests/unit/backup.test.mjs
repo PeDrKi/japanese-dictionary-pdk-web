@@ -40,3 +40,15 @@ test('backupStale: cần ≥20 thẻ và quá 30 ngày / chưa từng', () => {
   app.run(`LS.set('jp_last_backup', new Date(Date.now()-40*864e5).toISOString())`); assert.equal(app.run('backupStale(50)'), true);
   app.run(`LS.set('jp_backup_snooze', new Date(Date.now()+864e5).toISOString())`); assert.equal(app.run('backupStale(50)'), false);
 });
+
+const gdata = { ...data, grammar_categories: [{ id: 'gk1', name: 'Bài 1' }, { id: 'gk2', name: 'Trùng' }],
+  grammar_points: [{ id: 'g1', title: 'A', category_id: 'gk1' }, { id: 'g2', title: 'B', category_id: 'gk2' }, { id: 'g3', title: 'C', category_id: 'khong-co' }, { id: 'g4', title: 'D' }] };
+test('planRestore: danh mục ngữ pháp — khôi phục trước mẫu, gộp trùng tên, bỏ liên kết mồ côi', () => {
+  const p = J(plan(build(gdata), { cats: [], decks: [], cards: [], deckCards: [], radicals: [], radCards: [], gcats: [{ id: 'gX', name: 'Trùng' }] }));
+  const names = p.tables.map(t => t[0]);
+  assert.ok(names.indexOf('grammar_categories') >= 0 && names.indexOf('grammar_categories') < names.indexOf('grammar_points'));
+  assert.deepEqual(p.tables.find(t => t[0] === 'grammar_categories')[1].map(c => c.id), ['gk1']);       // "Trùng" dùng bản đang có
+  const gp = Object.fromEntries(p.tables.find(t => t[0] === 'grammar_points')[1].map(g => [g.id, g.category_id]));
+  assert.equal(gp.g1, 'gk1'); assert.equal(gp.g2, 'gX'); assert.equal(gp.g3, null); assert.ok(!('category_id' in gp) || gp.g4 === undefined);
+  assert.equal(p.skipped.grammar_categories, 1);
+});
