@@ -405,6 +405,7 @@ function filterCards(f = {}) {
   if (f.nk) list = list.filter(c => f.nk === '*' ? !!c.name_kind : c.name_kind === f.nk);
   if (f.src) list = list.filter(c => f.src === '_none' ? !(c.source || '').trim() : (c.source || '').trim() === f.src);   // lọc theo Nguồn ('_none' = chưa có nguồn)
   if (f.fav) list = list.filter(c => c.is_favorite);
+  if (f.wr) list = list.filter(c => typeof wrEligible === 'function' && wrEligible(c));   // chỉ thẻ viết được
   if (f.due) { const t = localDate(); list = list.filter(c => isDue(c, t)); }
   if (f.deck) { const s = new Set(S.cardsOfDeck.get(f.deck) || []); list = list.filter(c => s.has(c.id)); }
   if (f.cat) {   // danh mục: thẻ thuộc bất kỳ bộ nào trong danh mục ('_none' = các bộ chưa phân loại)

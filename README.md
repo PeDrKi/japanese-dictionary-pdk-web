@@ -4,7 +4,7 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 ## Có gì (so với bản desktop)
 - Thẻ: thêm/sửa/xóa mềm, 4 loại (語彙/漢字/ひらがな/カタカナ), JLPT, trạng thái, yêu thích, tìm kiếm, lọc, chọn nhiều để đổi trạng thái / thêm vào bộ / xóa
-- Luyện viết: viết chữ bằng chuột / ngón tay / bút, chấm từng nét theo thứ tự nét KanjiVG; chọn độ khó Dễ / Trung bình / Khó trước khi ôn, kết quả ghi vào SRS như các kiểu ôn khác (`js/write.js`)
+- Luyện viết: viết chữ bằng chuột / ngón tay / bút, chấm từng nét theo thứ tự nét KanjiVG; chọn độ khó Dễ / Trung bình / Khó trước khi ôn, kết quả ghi vào SRS như các kiểu ôn khác (`js/write.js`). Thẻ viết được (mọi chữ đều có dữ liệu nét) có dấu ✍ trong danh sách thẻ; bộ lọc có nút "✍ Luyện viết được"
 - Ôn tập: **Flashcard, Quiz trắc nghiệm, Luyện gõ** (nghĩa, romaji, kana, on/kun, Hán Việt), SRS SM-2 rút gọn đúng như `domain/srs.py`, "Ôn hôm nay"
 - Bộ thẻ + danh mục, bộ thủ, tách bộ kanji (dữ liệu IDS offline + tự sửa), thùng rác, thống kê
 - Nhập nhanh nhiều dòng, nhập/xuất CSV, tự tạo romaji, bàn phím kana nổi, tra Jisho + gợi ý nghĩa Việt

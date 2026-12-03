@@ -520,3 +520,5 @@ mark.gl { background: none; color: inherit; text-decoration: underline; text-dec
 .wr-log button { display: block; width: 100%; text-align: left; background: none; color: var(--text); border: 1px solid transparent; border-radius: 8px; padding: 3px 8px; font-size: 13px; }
 .wr-log button:hover { border-color: var(--line); }
 .wr-log button.on { border-color: var(--info); }
+
+.wr-ok { font-size: 13px; color: var(--accent); line-height: 1; }

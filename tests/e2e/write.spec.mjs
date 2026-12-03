@@ -83,6 +83,19 @@ export default async ({ session }) => {
     check('không có lỗi JS', errors.length === 0, errors.join('|'));
   }, { name: 'luyện viết' });
 
+  // Dấu ✍ + bộ lọc "Luyện viết được" trong danh sách thẻ
+  await session(SEED, async ({ page, check, errors, wait }) => {
+    await page.waitForSelector('#view'); await page.click('#tabs [data-tab=cards]'); await page.waitForSelector('#cardlist .item');
+    await page.evaluate(() => { const c = { ...S.cards[0], id: 'zz-latin', character: 'ABC', meaning_vi: 'chữ Latin' }; S.cards.push(c); render(); });
+    await page.waitForSelector('#cardlist .item');
+    const n = await page.locator('#cardlist .item').count(), w = await page.locator('#cardlist .wr-ok').count();
+    check('thẻ có nét KanjiVG hiện dấu ✍, thẻ chữ Latin thì không', n === 5 && w === 4, `${w}/${n}`);
+    await page.click('[data-act=openFilter]'); await page.click('[data-act=ftoggle][data-k=wr]'); await page.click('[data-act=fapply]'); await wait(200);
+    const after = await page.locator('#cardlist .item').count();
+    check('lọc "Luyện viết được" bỏ thẻ không viết được', after === 4 && (await page.locator('#cardlist .item:not(:has(.wr-ok))').count()) === 0, String(after));
+    check('không có lỗi JS', errors.length === 0, errors.join('|'));
+  }, { name: 'đánh dấu luyện viết được' });
+
   // Mất mạng, chưa từng tải nét → báo rõ, cho bỏ qua mà không tính sai
   await session(SEED, async ({ page, check, db, errors, wait }) => {
     await page.route('**/data/kanjivg/**', r => r.abort());

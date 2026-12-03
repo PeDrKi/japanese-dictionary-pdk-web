@@ -48,7 +48,12 @@ const wrGrade = (us, ref, thr) => us.map((u, i) => wrGradeOne(u, i, ref, thr));
 
 // ── Dữ liệu nét: dùng kho KanjiVG của app (tải / cache offline ở js/kanjivg.js) ──
 const wrChars = c => [...(c.character || '')].filter(ch => !/\s/.test(ch));
-const wrEligible = c => { const cs = wrChars(c); return cs.length > 0 && cs.every(kvgHas); };   // mọi ký tự đều có thể có nét trong KanjiVG
+// Kana có file nét trong data/kanjivg (tạo từ danh sách file thật; thiếu ゠ ヿ ゟ và dấu nối rời)
+const WR_KANA = 'ぁあぃいぅうぇえぉおかがきぎくぐけげこごさざしじすずせぜそぞただちぢっつづてでとどなにぬねのはばぱひびぴふぶぷへべぺほぼぽまみむめもゃやゅゆょよらりるれろゎわゐゑをんゔゕゖ゛゜ゝゞァアィイゥウェエォオカガキギクグケゲコゴサザシジスズセゼソゾタダチヂッツヅテデトドナニヌネノハバパヒビピフブプヘベペホボポマミムメモャヤュユョヨラリルレロヮワヰヱヲンヴヵヶヷヸヹヺ・ーヽヾ';
+// Viết được = MỌI ký tự đều có dữ liệu nét thật: kanji nằm trong bảng KSTROKES (data/kanji_strokes.txt), kana nằm trong WR_KANA.
+// Bảng chưa nạp xong (vừa mở app) → tạm dùng phạm vi ký tự như trước; 々 ー ・ số, chữ Latin... → không viết được.
+const wrCharOk = ch => (typeof KSTROKES !== 'undefined' && KSTROKES) ? (KSTROKES.has(ch) || WR_KANA.includes(ch)) : kvgHas(ch);
+const wrEligible = c => { const cs = wrChars(c); return cs.length > 0 && cs.every(wrCharOk); };
 function wrSample(d) {   // path SVG → polyline (để trình duyệt tự tính đường cong)
   const svg = wrSample.svg ||= Object.assign(document.body.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg')), {});
   svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden'); svg.setAttribute('aria-hidden', 'true');

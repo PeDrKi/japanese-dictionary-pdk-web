@@ -37,3 +37,15 @@ test('wrEligible: chỉ nhận thẻ mà mọi ký tự đều có thể có né
   assert.equal(ok({ character: '人々' }), false);                  // 々 nằm ngoài phạm vi dữ liệu nét
   assert.equal(ok({ character: '' }), false);
 });
+test('wrEligible: khi đã nạp bảng nét → chỉ nhận chữ có dữ liệu nét thật (kanji trong bảng, kana trong WR_KANA)', () => {
+  app.run("KSTROKES = new Map([['日', 4], ['食', 9]])");
+  try {
+    const ok = app.run('wrEligible');
+    assert.equal(ok({ character: '日' }), true);
+    assert.equal(ok({ character: '食べる' }), true);      // べ る có file nét
+    assert.equal(ok({ character: '鬱' }), false);          // kanji không có trong bảng
+    assert.equal(ok({ character: '日゠食' }), false);      // ゠ (U+30A0) không có file nét
+    assert.equal(ok({ character: '人々' }), false);        // 々 không có trong bảng
+    assert.equal(ok({ character: 'A日' }), false);
+  } finally { app.run('KSTROKES = null'); }
+});
