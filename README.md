@@ -1,34 +1,141 @@
 # 日本語 Web — bản web/PWA của app Học Tiếng Nhật
 
-Chạy trên trình duyệt máy tính và điện thoại, cài được lên màn hình chính như một app. Dữ liệu lưu ở Supabase của bạn (đăng nhập bằng email), nên điện thoại và máy tính dùng chung một kho thẻ.
+Chạy trên trình duyệt máy tính và điện thoại, cài được lên màn hình chính như một app. Dữ liệu lưu ở Supabase của bạn (đăng nhập bằng email), nên điện thoại và máy tính dùng chung một kho thẻ, và dùng chung luôn với bản desktop (Python).
 
-## Có gì (so với bản desktop)
-- Thẻ: thêm/sửa/xóa mềm, 4 loại (語彙/漢字/ひらがな/カタカナ), JLPT, trạng thái, yêu thích, tìm kiếm, lọc, chọn nhiều để đổi trạng thái / thêm vào bộ / xóa
-- Luyện viết: viết chữ bằng chuột / ngón tay / bút, chấm từng nét theo thứ tự nét KanjiVG; chọn độ khó Dễ / Trung bình / Khó trước khi ôn, kết quả ghi vào SRS như các kiểu ôn khác (`js/write.js`). Thẻ viết được (mọi chữ đều có dữ liệu nét) có dấu ✍ trong danh sách thẻ; bộ lọc có nút "✍ Luyện viết được"
-- Ôn tập: **Flashcard, Quiz trắc nghiệm, Luyện gõ** (nghĩa, romaji, kana, on/kun, Hán Việt), SRS SM-2 rút gọn đúng như `domain/srs.py`, "Ôn hôm nay"
-- Bộ thẻ + danh mục, bộ thủ, tách bộ kanji (dữ liệu IDS offline + tự sửa), thùng rác, thống kê
-- Nhập nhanh nhiều dòng, nhập/xuất CSV, tự tạo romaji, bàn phím kana nổi, tra Jisho + gợi ý nghĩa Việt
-- **Nhập thẳng `japanese.db` của bản desktop** (Khác → Nhập từ bản desktop): giữ nguyên UUID nên nhập lại không bị nhân đôi
-- Giao diện tối/sáng, bố cục điện thoại (thanh tab dưới) và máy tính (thanh bên), nút Back của điện thoại đóng được hộp thoại
-- Kết quả ôn được xếp hàng và tự gửi lại khi có mạng trở lại
+**Công nghệ:** JavaScript thuần (không framework, không bước build), PWA (service worker), Supabase (Postgres + Auth + RLS), Vercel (host tĩnh + hàm tra Jisho). Thư viện đi kèm trong `vendor/`: supabase-js, GSAP (hiệu ứng), sql.js (đọc `japanese.db`), Raphael + dmak (hoạt ảnh thứ tự nét).
 
-Chưa có: xuất Anki (.apkg), đồng bộ ngược về file .db, dùng offline hoàn toàn (giao diện mở được offline, nhưng dữ liệu cần mạng để tải).
+## Mục lục
+1. [Tính năng](#tính-năng)
+2. [Luyện viết](#luyện-viết)
+3. [Cài đặt](#cài-đặt-làm-một-lần)
+4. [Schema Supabase](#schema-supabase)
+5. [Cấu trúc thư mục](#cấu-trúc-thư-mục)
+6. [Ghi chú khi phát hành](#ghi-chú)
+7. [Chạy test](#chạy-test)
+8. [Giấy phép và ghi công](#giấy-phép-và-ghi-công)
+9. Các phần còn lại bên dưới là lịch sử từng phiên bản.
+
+## Tính năng
+
+**Thẻ**
+- Thêm/sửa/xóa mềm (có thùng rác), 4 loại: 語彙 từ vựng, 漢字 kanji, ひらがな, カタカナ. JLPT N1–N5, trạng thái học (Chưa học / Đang học / Đã nhớ), yêu thích ★, ghi chú, nguồn, ví dụ.
+- Tìm kiếm, lọc theo JLPT / từ loại (2 cấp) / trạng thái / nguồn / bộ thẻ / danh mục / yêu thích / đến hạn ôn / **✍ luyện viết được**; chọn nhiều thẻ để đổi trạng thái, thêm vào bộ, cất vào kho, đăng lên cộng đồng, xóa.
+- Thêm nhanh: gõ chữ Nhật xong app tự tra Jisho điền cách đọc, nghĩa, từ loại, JLPT (nghĩa tiếng Việt là dịch máy, có nhãn nhắc kiểm tra). Nhập nhiều dòng, nhập/xuất CSV, tự tạo romaji.
+- Một từ nhiều nghĩa / từ loại, thẻ tên riêng (Họ, Tên, Địa danh, Tổ chức) và **nhóm từ riêng** tự tạo (màu, tối đa 6 trường riêng).
+- Gõ tiếng Nhật ngay trong ô nhập (romaji → kana, phím `Ctrl+`` ); bàn phím kana nổi.
+
+**Ôn tập** (cài đặt được nhớ cho lần sau)
+- **Flashcard**, **Quiz trắc nghiệm**, **Luyện gõ** (nghĩa, romaji, kana, âm On/Kun, Hán Việt), **Ghép thẻ** (nối chữ với nghĩa / Hán Việt / On / Kun / romaji), **Luyện viết** (xem phần riêng bên dưới).
+- Lịch ôn SRS SM-2 rút gọn, tính trên server nên hai thiết bị cùng ôn không ghi đè nhau; điểm đúng +1 / sai −1; kết quả ôn được xếp hàng và tự gửi lại khi có mạng. Nút "Ôn hôm nay" chỉ lấy thẻ đến hạn.
+- **Ôn ngữ pháp** (không dùng SRS): lật thẻ, mẫu↔nghĩa, điền chỗ trống, ghép thẻ từ vựng của bạn với mẫu ngữ pháp.
+
+**Kanji**
+- Thứ tự nét có hoạt ảnh kiểu Mazii (mỗi nét một màu, số nét, tốc độ 0.5×–2×), số nét tự điền từ KanjiVG, bộ thủ, tách bộ kanji (dữ liệu IDS offline), ghép kanji thành từ mới (gợi ý Hán Việt / cách đọc).
+
+**Tổ chức**
+- Bộ thẻ + danh mục (có biểu tượng), **Kho** (cất thẻ / cả bộ tạm thời, giữ nguyên tiến độ), Ngữ pháp (mẫu câu, cấu tạo, giải thích, ví dụ, danh mục, liên kết với thẻ), Chia động từ (bảng thể ます × các thể), Bản dịch (dán văn bản, dịch từng câu, ghi lại từ mới khi đọc).
+
+**Cộng đồng**
+- Đăng bộ thẻ, thẻ lẻ hoặc cả danh mục lên 🌐 Cộng đồng (chỉ đăng chữ, cách đọc, nghĩa, ví dụ — không ghi chú, nguồn, tiến độ). Người khác xem, thêm bản sao vào tài khoản, báo cáo (đủ 3 báo cáo tự ẩn), hoặc **đề xuất thêm/sửa thẻ**; chủ bộ duyệt, chấp nhận thì cập nhật cả bộ công khai lẫn bộ gốc. Giới hạn: 2000 thẻ/bộ, 30 bộ/người.
+- Quản trị viên (admin) có bộ thẻ mẫu và màn quản trị báo cáo.
+
+**Dữ liệu**
+- Sao lưu / khôi phục toàn bộ một file `.json`, nhập thẳng `japanese.db` của bản desktop (giữ nguyên UUID nên nhập lại không bị nhân đôi), xuất CSV.
+- Nhiều thiết bị: tự gộp khi sửa khác trường, hộp thoại chọn khi sửa cùng một trường (xem phần [Xử lý xung đột](#xử-lý-xung-đột-nhiều-thiết-bị-bản-3)).
+
+**Giao diện**
+- Tối/sáng, bố cục điện thoại (thanh tab dưới) và máy tính (thanh bên), nút Back của điện thoại đóng hộp thoại, phím tắt cho máy tính (bấm `?`), công tắc tắt hiệu ứng chuyển động.
+
+Chưa có: xuất Anki (.apkg), đồng bộ ngược về file `.db`, dùng offline hoàn toàn (giao diện mở được offline, nhưng dữ liệu cần mạng để tải).
+
+## Luyện viết
+
+Ôn tập → **Luyện viết**: nhìn nghĩa và cách đọc, tự viết chữ lên khung bằng chuột, ngón tay hoặc bút. App chấm từng nét theo **thứ tự nét, hướng nét và hình dạng** của KanjiVG, không dùng mô hình học máy.
+
+**Độ khó** (chọn trước khi bắt đầu)
+| Mức | Chữ mờ | Chấm | Ghi chú |
+|---|---|---|---|
+| Dễ | có | chấm ngay từng nét | nét sai phải viết lại mới đi tiếp |
+| Trung bình | không | tự chấm khi đủ số nét | |
+| Khó | không | bấm "Chấm" khi xong | không cho biết số nét |
+
+**Độ chính xác** (ngưỡng chấm): Rộng (20) · Vừa (16, mặc định) · Chặt (12).
+
+**Cách chấm** (`js/write.js`): mỗi nét được lấy mẫu lại thành 24 điểm trên hệ tọa độ 109×109 của KanjiVG rồi lấy khoảng cách trung bình tới nét chuẩn, cộng phạt khi sai độ dài và lệch hướng đầu→cuối. Mỗi nét ra một trong các kết quả: đúng · sai thứ tự (báo nét nào của chữ chuẩn) · đúng hình nhưng ngược hướng · sai hình · nét thừa.
+
+**Từ nhiều chữ**: viết lần lượt từng chữ (hiện các ô `食 べ ?`); thẻ được tính **đúng** khi tất cả chữ đúng hoàn toàn, không phải xem đáp án. Kết quả ghi vào SRS như các kiểu ôn khác.
+
+**Thẻ nào viết được?** Mọi chữ trong thẻ đều phải có dữ liệu nét thật: kanji nằm trong `data/kanji_strokes.txt`, kana có file trong `data/kanjivg/`. Thẻ viết được có dấu **✍** trong danh sách và lọc được bằng nút "✍ Luyện viết được" (Thư viện → Bộ lọc). Chữ Latin, số, `々`… không viết được. Thẻ thiếu dữ liệu nét bị bỏ qua, không tính đúng/sai.
+
+**Thao tác trên khung viết**
+- Chuột phải hoặc `Ctrl+Z`: xóa nét cuối · `Backspace` / `Delete`: viết lại chữ · `Enter` / `Space`: chấm, rồi sang thẻ tiếp.
+- Nút **Đáp án** phát thứ tự nét chuẩn; **Xem nét của tôi** đối chiếu nét đã viết với nét chuẩn. Xem đáp án thì thẻ không được tính đúng.
+- Chỉ theo dõi một con trỏ tại một thời điểm (lòng bàn tay hoặc ngón thứ hai không làm hỏng nét đang viết).
+
+**Dữ liệu nét**: tải từ `data/kanjivg/<mã Unicode>.svg` lần đầu (cần mạng), sau đó lưu trong máy. Bản rút gọn tạo bằng `tools/build-kanjivg.mjs`.
 
 ## Cài đặt (làm một lần)
 1. **Supabase**: tạo project → SQL Editor → dán toàn bộ `schema.sql` → Run.
    (Authentication → Providers → Email: tắt "Confirm email" nếu muốn đăng ký xong dùng ngay.)
 2. **GitHub + Vercel**: đẩy thư mục này lên một repo, import vào Vercel (không cần build). `api/jisho.js` tự thành hàm tra Jisho.
-3. Mở trang → nhập **Project URL** và **anon key** (Settings → API) → tạo tài khoản. Muốn bỏ bước nhập này, điền sẵn 2 hằng số đầu `js/data.js` (anon key là khóa công khai, an toàn nhờ RLS).
+3. Mở trang → nhập **Project URL** và **anon key** (Settings → API) → tạo tài khoản. Muốn bỏ bước nhập này, điền sẵn 2 hằng số đầu `js/config.js` (anon key là khóa công khai, an toàn nhờ RLS).
 4. Chuyển dữ liệu cũ: Khác → **Nhập từ bản desktop** → chọn `database/japanese.db`.
 5. Điện thoại: mở link → "Thêm vào màn hình chính" (iOS: Chia sẻ; Android: menu ⋮).
 
 Chạy thử cục bộ: `python3 -m http.server 8000` rồi mở http://localhost:8000 (tra Jisho cần Vercel).
 
+## Schema Supabase
+`schema.sql` chạy lại nhiều lần không mất dữ liệu. **Khi có bản mới cần schema mới thì chạy lại TOÀN BỘ file**. App vẫn dùng được khi schema cũ, chỉ ẩn tính năng chưa hỗ trợ. Kiểm tra: `select public.jp_schema_version();` (hiện là **19**).
+
+| Schema | Tính năng cần |
+|---|---|
+| 3 | xử lý xung đột nhiều thiết bị (`log_study`, `jp_sync_sig`) |
+| 9 | trạng thái thẻ theo số lần học, điểm +1/−1 |
+| 10 | Chia động từ |
+| 11 | Bản dịch |
+| 13–14 | Kho thẻ, cất cả bộ thẻ |
+| 15 | thẻ tên riêng, nhiều nghĩa / từ loại |
+| 16 | nhóm từ riêng (có thể ẩn nhóm có sẵn) |
+| 17 | Cộng đồng (đăng / xem / báo cáo) |
+| 18 | đề xuất thêm/sửa thẻ cho bộ công khai |
+| 19 | danh mục cho Ngữ pháp |
+
+Luyện viết, thứ tự nét, ôn ngữ pháp và dấu ✍ **không cần** đổi schema.
+
+## Cấu trúc thư mục
+```
+index.html, styles.css, manifest.json, sw.js   vỏ PWA (sw.js: cache + VERSION)
+schema.sql                                     toàn bộ bảng, RLS, hàm RPC
+api/jisho.js                                   hàm Vercel tra Jisho
+js/  (nạp theo thứ tự trong index.html)
+  config.js  điền sẵn URL/khóa Supabase       core.js    hằng số, SRS, logic thuần
+  data.js    Supabase, state, CRUD, hàng đợi  conflict.js hộp thoại xung đột
+  ui.js      toast, sheet, nút Back            views.js   Hôm nay, Thẻ, Bộ thẻ, Khác
+  study.js   chọn bài + Flashcard/Quiz/Gõ     match.js   Ghép thẻ
+  write.js   Luyện viết (chấm nét)             kanjivg.js thứ tự nét, số nét
+  compound.js ghép kanji                       groups.js  nhóm từ riêng
+  tools.js   Jisho, CSV, nhập .db              backup.js  sao lưu / khôi phục
+  grammar.js, gstudy.js  Ngữ pháp + ôn         conj.js    Chia động từ
+  trans.js   Bản dịch                          vault.js   Kho thẻ
+  admin.js, contrib.js  Cộng đồng, quản trị, đề xuất
+  ime.js     gõ romaji → kana                  keys.js    phím tắt
+  fx.js, auth-fx.js  hiệu ứng GSAP             main.js    khởi động
+data/   kanji_ids.tsv (tách bộ), kanji_strokes.txt (số nét), kanjivg/ (nét từng chữ)
+vendor/ thư viện bên thứ ba + file giấy phép
+tools/  build-kanjivg.mjs (tạo data/kanjivg từ KanjiVG)
+tests/  unit/, e2e/ (Playwright + Supabase giả lập), fixtures/, sql/ (kiểm tra SQL trên Postgres thật)
+docs/   bảng màu thiết kế
+.github/workflows/web-tests.yml   CI chạy test mỗi lần push
+```
+
 ## Ghi chú
-- Mỗi lần cập nhật code, tăng `VERSION` trong `sw.js`. Mã giao diện (html/js/css) lấy từ mạng trước (tối đa 4 giây) rồi mới tới cache, nên các tệp luôn cùng một phiên bản.
-- `data/kanji_ids.tsv` có nguồn/giấy phép ở `data/README.md` (GPLv2 — giữ kèm khi phát hành).
-- `data/kanjivg/` lấy từ [KanjiVG](https://kanjivg.tagaini.net) © Ulrich Apel, giấy phép CC BY-SA 3.0 (xem `data/kanjivg/README.md`; phải giữ ghi công và cùng giấy phép cho phần dữ liệu này). Thư viện vẽ: dmak 0.3.1 (có vá, `vendor/dmak.js`) và Raphael 2.3.0 (MIT, xem `vendor/*-LICENSE.txt`).
+- Mỗi lần cập nhật code, tăng `VERSION` trong `sw.js`. Mã giao diện (html/js/css) lấy từ mạng trước (tối đa 4 giây) rồi mới tới cache, nên các tệp luôn cùng một phiên bản. Thêm file `js/` mới thì thêm vào danh sách `SHELL` trong `sw.js` và `<script>` trong `index.html`.
 - Luyện gõ: trả lời sai sẽ chờ bạn bấm "Tiếp" (đúng thì tự qua sau ~1 giây).
+
+## Giấy phép và ghi công
+- `data/kanji_ids.tsv`: nguồn/giấy phép ở `data/README.md` (GPLv2 — giữ kèm khi phát hành).
+- `data/kanjivg/`: [KanjiVG](https://kanjivg.tagaini.net) © Ulrich Apel, **CC BY-SA 3.0** (xem `data/kanjivg/README.md`; phải giữ ghi công và cùng giấy phép cho phần dữ liệu này). App ghi nguồn trong hộp thoại thứ tự nét.
+- Thư viện vẽ nét: dmak 0.3.1 (có vá tô màu, `vendor/dmak.js`) và Raphael 2.3.0, đều MIT — xem `vendor/*-LICENSE.txt`.
 
 ## Xử lý xung đột nhiều thiết bị (bản 3)
 
@@ -143,14 +250,14 @@ Phím đơn chỉ hoạt động khi bạn không đang gõ trong ô nhập và 
 ```
 npm install
 npx playwright install chromium   # lần đầu
-npm test            # 54 unit test (logic SRS, kana, IME, lọc thẻ...)
-npm run test:e2e    # 87 test giao diện (Playwright, Supabase giả lập trong bộ nhớ)
+npm test            # unit test (logic SRS, kana, IME, lọc thẻ, chấm nét luyện viết...)
+npm run test:e2e    # test giao diện (Playwright, Supabase giả lập trong bộ nhớ)
 npm run test:all    # cả hai
 ```
 
 - Nếu máy đã có Chromium: `PW_CHROMIUM=/đường/dẫn/chromium npm run test:e2e`.
 - `tests/fixtures/parity.json` sinh từ bản desktop Python để đảm bảo web và desktop tính SRS giống nhau.
-- Test E2E không gọi Supabase/Jisho thật. Kiểm tra RLS trên Postgres thật chưa nằm trong dự án.
+- Test E2E không gọi Supabase/Jisho thật. `tests/sql/` có kịch bản kiểm tra các hàm Cộng đồng trên Postgres thật (chạy trên Linux có PostgreSQL 16 cài sẵn: `sh tests/sql/run.sh`, đọc kết quả bằng mắt); không nằm trong CI.
 - GitHub Actions (`.github/workflows/web-tests.yml`) chạy `npm run test:all` mỗi lần push.
 
 ## v3.18 — Phân trang và nhập thẻ bằng bàn phím
@@ -331,6 +438,8 @@ Mã ở `js/fx.js`. Mọi hiệu ứng ngắn (≤ 0.5 giây), chỉ dùng trans
 - v3.55: Ghép thẻ hiển thị bảng 2 cột × 5 hàng cố định.
 - v3.56: Luyện gõ nghĩa: nghĩa có nhiều vế ngăn bởi , ; / chỉ cần nhập 1 vế (vd. "Tháng / Mặt trăng"). Sửa trùng id form gõ với form bản dịch (gây lỗi JS khi bấm Enter).
 - v3.57: Giảm icon mặc định: bảng chọn icon gọn (4 nhóm ~30 icon); bộ thẻ/danh mục/kho mới không tự gán icon (danh sách bộ thẻ hiện chữ cái đầu); bỏ emoji trang trí trong nhãn nút/menu. Icon đã đặt trước đó giữ nguyên, không cần chạy lại schema.
+- v3.86: Dấu ✍ cạnh thẻ có thể luyện viết + bộ lọc "✍ Luyện viết được" (Thư viện → Bộ lọc). "Viết được" nay tính chính xác theo dữ liệu nét thật (kanji trong `kanji_strokes.txt`, kana có file KanjiVG) thay vì theo phạm vi ký tự. Vá khung viết: bỏ qua con trỏ thứ hai (lòng bàn tay), `getCoalescedEvents` rỗng, lỗi khi tải nét một chữ, bố cục độ khó trên màn hình nhỏ, giảm giật khi vẽ. Không đổi schema.
+- v3.85: Luyện viết (kiểu ôn thứ 5): viết chữ bằng chuột / ngón tay / bút, chấm từng nét theo thứ tự, hướng và hình của KanjiVG; 3 độ khó Dễ / Trung bình / Khó và 3 mức chính xác; thẻ nhiều chữ viết lần lượt từng chữ; kết quả ghi vào SRS. Không đổi schema.
 - v3.84: Hộp thoại thứ tự nét có chọn tốc độ phát 0.5× / 1× / 1.5× / 2× (đổi tốc độ thì viết lại từ đầu; lựa chọn được ghi nhớ).
 - v3.83: Số nét lấy từ KanjiVG thay vì nhập tay: thêm thẻ kanji (1 chữ) thì ô Số nét tự điền (ô đã sửa tay thì giữ nguyên); chi tiết thẻ hiện số nét cho cả thẻ cũ chưa nhập, từ ghép nhiều kanji hiện từng chữ kiểu "4 - 5" (không cộng tổng, kana không tính, chữ ngoài KanjiVG để trống / "?" trong từ ghép). Bảng số nét `data/kanji_strokes.txt` (~20 KB, 6.614 kanji) tạo cùng `tools/build-kanjivg.mjs`.
 - v3.82: Thứ tự nét hiển thị kiểu Mazii: mỗi nét một màu (bảng 7 màu xoay vòng, ô màu đen đổi thành màu chữ để rõ trên nền tối), số thứ tự nét cùng màu và hiện sẵn, nét dày 3, nút ↻ viết lại ở góc hình. Hai ô "Số thứ tự nét" / "Tô màu từng nét" được ghi nhớ. dmak dùng bản chưa nén `vendor/dmak.js` có vá nhỏ (đánh dấu `jpdic:`): tùy chọn `stroke.colors`, và sửa `assign()` làm mất tùy chọn dạng mảng.
