@@ -1,13 +1,13 @@
 /* study.js — màn chọn bài ôn + 3 chế độ: Flashcard, Quiz trắc nghiệm, Luyện gõ + bàn phím kana */
 'use strict';
 
-const SC = { mode: 'flash', ask: 'meaning_vi', typing: 'meaning', source: 'due', deck: '', type: '', jlpt: '', pos: '', nk: '', src: '', status: '', fav: false, limit: 20, split: true, adv: false, pair: 'meaning', pairs: 10 };
+const SC = { mode: 'flash', ask: 'meaning_vi', typing: 'meaning', source: 'due', deck: '', type: '', jlpt: '', pos: '', nk: '', src: '', status: '', fav: false, limit: 20, split: true, adv: false, pair: 'meaning', pairs: 10, wlevel: 'easy', wthr: 16 };
 const QUIZ_ASK = [['meaning_vi', 'Nghĩa tiếng Việt'], ['meaning_en', 'Nghĩa tiếng Anh'], ['romaji', 'Romaji'], ['reading_hanviet', 'Âm Hán Việt'], ['kun', 'Âm Kun-yomi'], ['on', 'Âm On-yomi']];
 const TYPING_ASK = [['meaning', 'Nghĩa VN'], ['romaji', 'Romaji'], ['kana', 'Kana'], ['kun', 'Âm Kun'], ['on', 'Âm On'], ['hanviet', 'Hán Việt']];
-const MODE_LABEL = { flash: 'Flashcard', quiz: 'Quiz', typing: 'Luyện gõ', match: 'Ghép thẻ' };
+const MODE_LABEL = { flash: 'Flashcard', quiz: 'Quiz', typing: 'Luyện gõ', match: 'Ghép thẻ', write: 'Luyện viết' };
 // Nhớ lần ôn trước: mở app lên là Bắt đầu ôn luôn, không phải chọn lại
 const SC_KEYS = Object.keys(SC).concat('adv');
-try { const sv = LS.get('jp_sc', {}); for (const k of SC_KEYS) if (k in sv && typeof sv[k] === typeof SC[k]) SC[k] = sv[k]; if (!MODE_LABEL[SC.mode]) SC.mode = 'flash'; } catch { /* bỏ qua */ }
+try { const sv = LS.get('jp_sc', {}); for (const k of SC_KEYS) if (k in sv && typeof sv[k] === typeof SC[k]) SC[k] = sv[k]; if (!MODE_LABEL[SC.mode]) SC.mode = 'flash'; if (!WR.HINT[SC.wlevel]) SC.wlevel = 'easy'; if (!WR.PREC.some(([v]) => v === SC.wthr)) SC.wthr = 16; } catch { /* bỏ qua */ }
 const saveSC = () => LS.set('jp_sc', Object.fromEntries(SC_KEYS.filter(k => k in SC).map(k => [k, SC[k]])));
 
 function studyPool(cfg = SC) {
@@ -16,19 +16,21 @@ function studyPool(cfg = SC) {
 function viewStudyLauncher() {
   if (SC.deck && !liveDecks().some(d => d.id === SC.deck)) SC.deck = '';   // bộ thẻ đã bị xóa
   saveSC();
-  const n = SC.mode === 'match' ? matchEligible(studyPool(), SC.pair).length : studyPool().length;
+  const n = SC.mode === 'match' ? matchEligible(studyPool(), SC.pair).length : SC.mode === 'write' ? studyPool().filter(wrEligible).length : studyPool().length;
   const chip = (k, v, l) => `<button class="chip ${SC[k] === v ? 'on' : ''}" data-act="scSet" data-k="${k}" data-v="${v}">${l}</button>`;
   const asks = SC.mode === 'quiz' ? QUIZ_ASK : SC.mode === 'typing' ? TYPING_ASK : null;
   const askKey = SC.mode === 'quiz' ? 'ask' : 'typing';
   const nAdv = [SC.type, SC.jlpt, SC.pos, SC.nk, SC.src, SC.status, SC.deck, SC.fav].filter(Boolean).length;
-  const MODE_HINT = { flash: 'Lật thẻ, tự chấm đúng/sai', quiz: 'Chọn 1 trong 4 đáp án', typing: 'Tự gõ đáp án', match: 'Nối chữ với nghĩa / âm, đúng thì biến mất' };
+  const MODE_HINT = { flash: 'Lật thẻ, tự chấm đúng/sai', quiz: 'Chọn 1 trong 4 đáp án', typing: 'Tự gõ đáp án', match: 'Nối chữ với nghĩa / âm, đúng thì biến mất', write: 'Viết chữ, chấm đúng thứ tự nét' };
   return `<div class="page">${pageTop('Ôn tập')}
   <div class="field"><span>Bạn muốn ôn kiểu nào?</span><div class="modes">${Object.entries(MODE_LABEL).map(([k, l]) => `<button class="modeopt${SC.mode === k ? ' on' : ''}" data-act="scSet" data-k="mode" data-v="${k}" aria-pressed="${SC.mode === k}"><b>${l}</b><small>${MODE_HINT[k]}</small></button>`).join('')}</div></div>
   ${SC.mode === 'match' ? `<div class="field"><span>Ghép gì với gì?</span><div class="chips" style="flex-wrap:wrap">${MATCH_PAIRS.map(([k, l]) => chip('pair', k, l)).join('')}</div></div>
   <div class="field"><span>Số cặp (mỗi lượt ${MATCH_ROUND} cặp)</span><div class="chips">${MATCH_COUNTS.map(v => `<button class="chip ${SC.pairs === v ? 'on' : ''}" data-act="scPairs" data-v="${v}">${v}</button>`).join('')}</div></div>` : ''}
-  <div class="card sumcard"><span class="mute small">Lần này sẽ ôn</span><div><b>${MODE_LABEL[SC.mode]}</b> · ${SC.source === 'due' ? 'thẻ đến hạn' : 'tất cả thẻ'} · ${SC.mode === 'match' ? `${matchDef(SC.pair)[1]} · ${Math.min(SC.pairs, n)} cặp` : `${SC.limit || 'không giới hạn'} thẻ`}${nAdv ? ` · đã lọc (${nAdv})` : ''}</div></div>
+  ${SC.mode === 'write' ? `<div class="field"><span>Độ khó</span><div class="modes wlevels">${WR.LEVELS.map(([k, l]) => `<button class="modeopt${SC.wlevel === k ? ' on' : ''}" data-act="scSet" data-k="wlevel" data-v="${k}" aria-pressed="${SC.wlevel === k}"><b>${l}</b><small>${WR.HINT[k]}</small></button>`).join('')}</div></div>` : ''}
+  <div class="card sumcard"><span class="mute small">Lần này sẽ ôn</span><div><b>${MODE_LABEL[SC.mode]}</b>${SC.mode === 'write' ? ' · ' + WR.LEVELS.find(l => l[0] === SC.wlevel)[1] : ''} · ${SC.source === 'due' ? 'thẻ đến hạn' : 'tất cả thẻ'} · ${SC.mode === 'match' ? `${matchDef(SC.pair)[1]} · ${Math.min(SC.pairs, n)} cặp` : `${SC.limit || 'không giới hạn'} thẻ`}${nAdv ? ` · đã lọc (${nAdv})` : ''}</div></div>
   <details class="adv" id="sc-adv" ${SC.adv ? 'open' : ''}><summary>Tùy chỉnh bài ôn <span class="mute small" style="font-weight:400;margin-left:8px">câu hỏi, số thẻ, bộ lọc</span></summary>
   ${asks ? `<div class="field"><span>${SC.mode === 'quiz' ? 'Câu hỏi hỏi về' : 'Bạn sẽ nhập'}</span><div class="chips" style="flex-wrap:wrap">${asks.map(([k, l]) => chip(askKey, k, l)).join('')}</div></div>` : ''}
+  ${SC.mode === 'write' ? `<div class="field"><span>Độ chính xác nét</span><div class="chips">${WR.PREC.map(([v, l]) => `<button class="chip ${SC.wthr === v ? 'on' : ''}" data-act="scWthr" data-v="${v}">${l}</button>`).join('')}</div></div>` : ''}
   <div class="field"><span>Ôn những thẻ nào?</span><div class="chips">${chip('source', 'due', 'Đến hạn hôm nay')}${chip('source', 'all', 'Tất cả thẻ')}</div></div>
   ${SC.mode === 'match' ? '' : `<div class="field"><span>Số thẻ mỗi lượt</span><div class="chips">${[10, 20, 50, 0].map(v => `<button class="chip ${SC.limit === v ? 'on' : ''}" data-act="scLimit" data-v="${v}">${v || 'Tất cả'}</button>`).join('')}</div></div>`}
   <div class="mute small" style="margin:2px 0 8px"><b>Lọc thêm</b></div>
@@ -48,6 +50,7 @@ ACT.scSet = el => { SC[el.dataset.k] = el.dataset.v; render(); };
 ACT.scFav = () => { SC.fav = !SC.fav; render(); };
 ACT.scPairs = el => { SC.pairs = +el.dataset.v; render(); };
 ACT.scLimit = el => { SC.limit = +el.dataset.v; render(); };
+ACT.scWthr = el => { SC.wthr = +el.dataset.v; render(); };
 document.addEventListener('toggle', e => { if (e.target.id === 'sc-adv') { SC.adv = e.target.open; saveSC(); } }, true);
 document.addEventListener('change', e => { if (e.target.id === 'sc-src') { SC.src = e.target.value; render(); } if (e.target.id === 'sc-deck') { SC.deck = e.target.value; render(); } });
 ACT.scStart = () => startStudy({ ...SC, mode: SC.mode });
@@ -78,9 +81,10 @@ function expandReadingItems(cards, kind) {
 function startStudy(cfg) {
   if (cfg.mode === 'match') return startMatch(cfg);
   let cards = studyPool(cfg.due ? { source: 'due', deck: '', type: '', jlpt: '', pos: '', nk: '', src: '', status: '', fav: false } : cfg);
+  if (cfg.mode === 'write') cards = cards.filter(wrEligible);
   shuffle(cards); if (cfg.limit) cards = cards.slice(0, cfg.limit);
   let items;
-  if (cfg.mode === 'flash') items = cards.map(c => ({ ...c }));
+  if (cfg.mode === 'flash' || cfg.mode === 'write') items = cards.map(c => ({ ...c }));
   else if (cfg.mode === 'quiz') { const f = cfg.ask || 'meaning_vi'; items = cards.filter(c => fieldValue(c, f)).map(c => ({ ...c })); }
   else {
     const m = cfg.typing || 'meaning';
@@ -97,7 +101,7 @@ function startStudy(cfg) {
 // ── Phiên ôn ────────────────────────────────────────────────────────────────
 function runSession(cfg) {
   let total = cfg.items.length; const st = { queue: shuffle(cfg.items.slice()), cur: null, ok: 0, bad: 0, answered: false, revealed: false, timer: null };
-  const win = openFull('', { onClose: () => { document.removeEventListener('keydown', onKey); clearTimeout(st.timer); $('.kpad')?.remove(); render(); } });
+  const win = openFull('', { onClose: () => { document.removeEventListener('keydown', onKey); clearTimeout(st.timer); st.wd?.(); $('.kpad')?.remove(); render(); } });
   const requeue = () => st.queue.splice(Math.min(3, st.queue.length), 0, st.cur);
   const bar = () => {
     const done = Math.max(0, total - st.queue.length - (st.cur ? 1 : 0)), acc = st.ok + st.bad ? Math.round(st.ok / (st.ok + st.bad) * 100) : null;
@@ -116,7 +120,7 @@ function runSession(cfg) {
     win.$('#again').onclick = () => { win.close(); setTimeout(() => runSession(cfg), 120); }; FX.result(win.el);
   };
   const next = () => {
-    clearTimeout(st.timer);
+    clearTimeout(st.timer); st.wd?.(); st.wd = null;
     if (!st.queue.length) { st.cur = null; return finish(); }
     st.cur = st.queue.shift(); st.answered = false; st.revealed = false; paint(); FX.cardIn(win.$('#paper'), st.lastOk); st.lastOk = undefined;
   };
@@ -226,7 +230,24 @@ function runSession(cfg) {
     };
   };
 
-  const paint = () => ({ flash: paintFlash, quiz: paintQuiz, typing: paintTyping }[cfg.mode])();
+  // ── Luyện viết (js/write.js): đề là nghĩa + cách đọc, viết lần lượt từng chữ ──
+  const paintWrite = async () => {
+    const c = st.cur, chars = wrChars(c), rd = c.type === 'kanji' ? [c.reading_kun, c.reading_on].filter(Boolean).join(' / ') : c.reading_kana || '';
+    win.set(`<div class="page">${bar()}<div class="wr-q" id="paper"><div class="mn">${esc(c.meaning_vi || c.meaning_en || '')}</div>
+      <div class="mute small jp">${esc(rd)}${c.reading_hanviet ? ` · <span class="trn">Hán Việt</span> ${esc(c.reading_hanviet)}` : ''}${chars.length > 1 ? ` · ${chars.length} chữ` : ''}</div></div>
+      <div id="wr"><p class="mute small" style="text-align:center;padding:40px 0">Đang tải nét chữ…</p></div></div>`);
+    let data; try { data = await Promise.all(chars.map(wrLoadChar)); } catch (e) { data = chars.map(() => ({ s: 'error' })); console.warn('wrLoadChar', e); }   // lỗi bất ngờ → báo + cho bỏ qua, không kẹt ở "Đang tải"
+    if (st.cur !== c || !win.el.isConnected) return;                                   // đã sang thẻ khác / đã đóng
+    const miss = chars.filter((_, i) => !Array.isArray(data[i]));
+    if (miss.length) {   // không có dữ liệu nét → bỏ qua thẻ, không tính đúng/sai
+      const off = data.some(d => d && d.s === 'offline'), err = data.some(d => d && d.s === 'error');
+      win.$('#wr').innerHTML = `<p class="card small" style="text-align:center">Chưa có dữ liệu nét cho <b class="jp">${esc(miss.join(''))}</b> — ${off ? 'cần mạng để tải lần đầu' : err ? 'không tải được, thử lại sau' : 'KanjiVG không có chữ này'}.</p><button class="btn primary block" id="go">Bỏ qua ›</button>`;
+      win.$('#go').onclick = () => { total = Math.max(0, total - 1); next(); }; return;
+    }
+    st.wd = wrMount(win.$('#wr'), { chars: chars.map((ch, i) => ({ ch, ref: data[i] })), level: cfg.wlevel, thr: cfg.wthr, onNext: next,
+      onGraded: ok => { answer(ok); const tmp = document.createElement('div'); tmp.innerHTML = bar(); win.$('.studybar').replaceWith(tmp.firstElementChild); win.$('.prog').replaceWith(tmp.firstElementChild); } });   // cập nhật ✓/✗ ngay khi chấm
+  };
+  const paint = () => ({ flash: paintFlash, quiz: paintQuiz, typing: paintTyping, write: paintWrite }[cfg.mode])();
   function onKey(e) {
     if (!win.el.isConnected || e.target.tagName === 'INPUT' || layers.length > 1) return;   // đang mở hộp chọn kho thì phím không tác động lên thẻ
     if (cfg.mode === 'flash' && st.cur) {

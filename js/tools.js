@@ -121,6 +121,11 @@ function wireAutofill(form) {
   });
   form.elements.character.addEventListener('input', () => {
     clearTimeout(timer); const kw = form.elements.character.value.trim(), my = ++token;
+    loadStrokes().then(m => {   // số nét từ KanjiVG: chỉ khi ô chữ là đúng 1 kanji (cột số nét chỉ lưu được 1 số); ô đã sửa tay thì giữ nguyên
+      if (my !== token) return;
+      const ch = [...kw].length === 1 && isKanjiChar(kw) ? kw : '', n = ch && m.get(ch);
+      if (n) set('stroke_count', String(n)); else if (form._auto.has('stroke_count')) { form.elements.stroke_count.value = ''; form._auto.delete('stroke_count'); }
+    }, () => { });
     if (!kw || /[A-Za-z]/.test(kw)) { box.textContent = ''; return; }   // đang gõ romaji dở dang → chờ
     timer = setTimeout(async () => {
       box.textContent = 'Đang tra Jisho…';

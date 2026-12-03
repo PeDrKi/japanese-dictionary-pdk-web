@@ -170,7 +170,7 @@ function openCardDetail(id) {
   const extra = sensesOf(c), nkL = nameKindLabel(c.name_kind);
   const ng = nameGroup(c.name_kind), ex = parseExtra(c.extra);
   const kv = [...(nkL ? [['Tên riêng', nkL]] : []), ...((ng ? ng.fields : []).map(f => [f.label, ex[f.k]])), ['Từ loại', posPath(c.pos)], ['Âm Kun', c.reading_kun], ['Âm On', c.reading_on], ['Cách đọc', c.reading_kana], ['Hán Việt', c.reading_hanviet], ['Romaji', c.romaji],
-    ['Nghĩa (EN)', c.meaning_en], ['Số nét', c.stroke_count], ['Ví dụ', c.example_jp], ['Dịch ví dụ', c.example_vi], ['Nguồn', c.source], ['Ghi chú', c.notes]].filter(x => x[1]);
+    ['Nghĩa (EN)', c.meaning_en], ['Số nét', strokeText(c)], ['Ví dụ', c.example_jp], ['Dịch ví dụ', c.example_vi], ['Nguồn', c.source], ['Ghi chú', c.notes]].filter(x => x[1]);
   const decks = (S.deckOfCard.get(id) || []).map(i => S.decks.find(d => d.id === i)).filter(Boolean);
   const rads = (S.radOfCard.get(id) || []).map(i => S.radicals.find(d => d.id === i)).filter(Boolean);
   const cb = charBox(c.character);
@@ -189,6 +189,7 @@ function openCardDetail(id) {
     <div class="grid2"><button class="btn" data-act="editCard" data-id="${id}">Sửa</button><button class="btn" data-act="favCard" data-id="${id}">${c.is_favorite ? '★ Bỏ yêu thích' : '☆ Yêu thích'}</button>
     ${S.conjOk && c.type !== 'kanji' && verbFromCard(c) && cardVerbGrp(c) ? `<button class="btn" data-act="cardToConj" data-id="${id}">活 Chuyển sang Chia động từ</button>` : ''}
     ${c.type === 'kanji' || [...c.character].some(ch => ch >= '一' && ch <= '鿿') ? `<button class="btn" data-act="decompose" data-ch="${esc(c.character)}">Tách bộ</button>` : ''}
+    ${c.type === 'kanji' && kvgCodes(c).length ? `<button class="btn" data-act="kvgView" data-id="${id}">筆 Thứ tự nét</button>` : ''}
     <button class="btn" data-act="cardRadicals" data-id="${id}">部 Bộ thủ</button>
     ${S.vaultOk ? (c.vault_id ? `<button class="btn" data-act="vaultOutOne" data-id="${id}">Đưa ra khỏi kho</button>` : `<button class="btn" data-act="vaultOne" data-id="${id}">Cất vào kho</button>`) : ''}
     <button class="btn danger" data-act="delCard" data-id="${id}">Xóa</button></div>`);
@@ -546,6 +547,7 @@ function viewMore() {
   const set = (t, val, a, extra = '') => `<button class="item mini ${extra}" data-act="${a}"><span class="grow t">${t}</span><span class="val">${val}</span>${arrow}</button>`;
   const sec = (title, body, cls = 'g2') => `<section class="msec"><h3>${title}</h3><div class="list ${cls}">${body}</div></section>`;
   const trash = S.cards.filter(c => !alive(c)).length;
+  kvgInit();   // đọc kho nét đã tải để dòng "Tải toàn bộ nét cho thẻ" hiện đúng số liệu
   return `<div class="page">${pageTop('Khác')}
   <div class="card small macct"><div class="row" style="justify-content:space-between;gap:10px"><span class="mute">Tài khoản</span><b style="overflow:hidden;text-overflow:ellipsis">${esc(S.user?.email || '')}${isAdmin() ? ' · Admin' : ''}</b></div>
   <div class="row" style="justify-content:space-between;margin-top:6px"><span class="mute">Đồng bộ</span><span id="syncbadge" class="sync"></span></div></div>
@@ -565,6 +567,7 @@ function viewMore() {
     + act('移', 'Nhập từ bản desktop', 'Chuyển japanese.db lên web', 'importDb'))}
   ${sec('Dữ liệu',
     act('備', 'Sao lưu & khôi phục', esc(backupLabel()), 'backupTools')
+    + act('筆', 'Tải toàn bộ nét cho thẻ', `<span id="kvgsub">${esc(kvgSummary())}</span>`, 'kvgAll')
     + link('廃', 'Thùng rác', `${trash} thẻ đã xóa`, 'trash')
     + act('再', 'Tải lại dữ liệu', 'Lấy bản mới từ máy chủ', 'reload')
     + (isAdmin() ? link('管', 'Quản trị', 'Người dùng, bộ thẻ mẫu, số liệu', 'admin') : ''))}

@@ -42,6 +42,7 @@ function reindex() {
   const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
   for (const dc of S.deckCards) if (alive(dc) && liveDeck.has(dc.deck_id) && shown(dc.card_id)) { push(S.deckOfCard, dc.card_id, dc.deck_id); push(S.cardsOfDeck, dc.deck_id, dc.card_id); }
   for (const rc of S.radCards) if (alive(rc) && liveRad.has(rc.radical_id) && shown(rc.card_id)) { push(S.radOfCard, rc.card_id, rc.radical_id); push(S.cardsOfRad, rc.radical_id, rc.card_id); }
+  if (typeof kvgAutoSync === 'function') kvgAutoSync();   // có thẻ kanji mới → tải trước nét của thẻ đó (nền, gộp nhiều lần gọi)
 }
 // Thẻ "đang dùng": chưa xóa và KHÔNG nằm trong kho — mọi màn hình (danh sách, ôn tập, thống kê…) đều dựa vào đây
 const liveCards = () => S.cards.filter(c => alive(c) && !c.vault_id);

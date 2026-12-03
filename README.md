@@ -4,6 +4,7 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 ## Có gì (so với bản desktop)
 - Thẻ: thêm/sửa/xóa mềm, 4 loại (語彙/漢字/ひらがな/カタカナ), JLPT, trạng thái, yêu thích, tìm kiếm, lọc, chọn nhiều để đổi trạng thái / thêm vào bộ / xóa
+- Luyện viết: viết chữ bằng chuột / ngón tay / bút, chấm từng nét theo thứ tự nét KanjiVG; chọn độ khó Dễ / Trung bình / Khó trước khi ôn, kết quả ghi vào SRS như các kiểu ôn khác (`js/write.js`)
 - Ôn tập: **Flashcard, Quiz trắc nghiệm, Luyện gõ** (nghĩa, romaji, kana, on/kun, Hán Việt), SRS SM-2 rút gọn đúng như `domain/srs.py`, "Ôn hôm nay"
 - Bộ thẻ + danh mục, bộ thủ, tách bộ kanji (dữ liệu IDS offline + tự sửa), thùng rác, thống kê
 - Nhập nhanh nhiều dòng, nhập/xuất CSV, tự tạo romaji, bàn phím kana nổi, tra Jisho + gợi ý nghĩa Việt
@@ -26,6 +27,7 @@ Chạy thử cục bộ: `python3 -m http.server 8000` rồi mở http://localho
 ## Ghi chú
 - Mỗi lần cập nhật code, tăng `VERSION` trong `sw.js`. Mã giao diện (html/js/css) lấy từ mạng trước (tối đa 4 giây) rồi mới tới cache, nên các tệp luôn cùng một phiên bản.
 - `data/kanji_ids.tsv` có nguồn/giấy phép ở `data/README.md` (GPLv2 — giữ kèm khi phát hành).
+- `data/kanjivg/` lấy từ [KanjiVG](https://kanjivg.tagaini.net) © Ulrich Apel, giấy phép CC BY-SA 3.0 (xem `data/kanjivg/README.md`; phải giữ ghi công và cùng giấy phép cho phần dữ liệu này). Thư viện vẽ: dmak 0.3.1 (có vá, `vendor/dmak.js`) và Raphael 2.3.0 (MIT, xem `vendor/*-LICENSE.txt`).
 - Luyện gõ: trả lời sai sẽ chờ bạn bấm "Tiếp" (đúng thì tự qua sau ~1 giây).
 
 ## Xử lý xung đột nhiều thiết bị (bản 3)
@@ -329,6 +331,10 @@ Mã ở `js/fx.js`. Mọi hiệu ứng ngắn (≤ 0.5 giây), chỉ dùng trans
 - v3.55: Ghép thẻ hiển thị bảng 2 cột × 5 hàng cố định.
 - v3.56: Luyện gõ nghĩa: nghĩa có nhiều vế ngăn bởi , ; / chỉ cần nhập 1 vế (vd. "Tháng / Mặt trăng"). Sửa trùng id form gõ với form bản dịch (gây lỗi JS khi bấm Enter).
 - v3.57: Giảm icon mặc định: bảng chọn icon gọn (4 nhóm ~30 icon); bộ thẻ/danh mục/kho mới không tự gán icon (danh sách bộ thẻ hiện chữ cái đầu); bỏ emoji trang trí trong nhãn nút/menu. Icon đã đặt trước đó giữ nguyên, không cần chạy lại schema.
+- v3.84: Hộp thoại thứ tự nét có chọn tốc độ phát 0.5× / 1× / 1.5× / 2× (đổi tốc độ thì viết lại từ đầu; lựa chọn được ghi nhớ).
+- v3.83: Số nét lấy từ KanjiVG thay vì nhập tay: thêm thẻ kanji (1 chữ) thì ô Số nét tự điền (ô đã sửa tay thì giữ nguyên); chi tiết thẻ hiện số nét cho cả thẻ cũ chưa nhập, từ ghép nhiều kanji hiện từng chữ kiểu "4 - 5" (không cộng tổng, kana không tính, chữ ngoài KanjiVG để trống / "?" trong từ ghép). Bảng số nét `data/kanji_strokes.txt` (~20 KB, 6.614 kanji) tạo cùng `tools/build-kanjivg.mjs`.
+- v3.82: Thứ tự nét hiển thị kiểu Mazii: mỗi nét một màu (bảng 7 màu xoay vòng, ô màu đen đổi thành màu chữ để rõ trên nền tối), số thứ tự nét cùng màu và hiện sẵn, nét dày 3, nút ↻ viết lại ở góc hình. Hai ô "Số thứ tự nét" / "Tô màu từng nét" được ghi nhớ. dmak dùng bản chưa nén `vendor/dmak.js` có vá nhỏ (đánh dấu `jpdic:`): tùy chọn `stroke.colors`, và sửa `assign()` làm mất tùy chọn dạng mảng.
+- v3.81: Thứ tự nét kanji (dmak + KanjiVG, không cần chạy lại schema.sql): chi tiết thẻ kanji có nút "筆 Thứ tự nét" (phát / dừng, từng nét tới/lui, về đầu, hiện số thứ tự nét). Nét của mọi thẻ kanji trong tài khoản tự tải về máy ở nền (thêm/nhập thẻ mới cũng tự tải); Khác → "Tải toàn bộ nét cho thẻ" lọc thẻ đã có nét và chỉ tải các thẻ còn thiếu. Dữ liệu lưu trong kho riêng `jpdic-kanjivg-v1` của trình duyệt (cập nhật app không làm mất), xem được khi không có mạng. Dữ liệu ở `data/kanjivg/` (6.798 file, ~11 MB, tạo lại bằng `node tools/build-kanjivg.mjs <kanjivg/kanji>`).
 - v3.80: Danh mục cho ngữ pháp (schema 19): tab Ngữ pháp có chip danh mục (⚙ quản lý: tạo/sửa/xóa, chọn biểu tượng), chọn danh mục trong form mẫu câu, danh sách chia nhóm theo danh mục, lọc "Chưa phân loại", ôn ngữ pháp lọc theo danh mục, có trong sao lưu/khôi phục. Xóa danh mục không xóa mẫu. Desktop chưa có giao diện ngữ pháp nên không đổi (vẫn đồng bộ bình thường).
 - v3.79: Đóng góp cho bộ công khai (schema 18): ở Cộng đồng bấm "Xem" để xem thẻ trong bộ của người khác, "+ Đề xuất thêm thẻ" hoặc ✎ đề xuất sửa; chủ bộ thấy "Duyệt (n)" và Chấp nhận/Từ chối. Chấp nhận cập nhật cả bộ công khai lẫn bộ thẻ gốc của chủ bộ (nên đăng lại không làm mất đóng góp). Không ai sửa trực tiếp bộ người khác. Giới hạn: 10 đề xuất chờ/người/bộ, 50 tổng/người, 200 chờ/bộ. Có kịch bản chạy thật trên Postgres: sh tests/sql/run.sh.
 - v3.78: Rà soát ôn ngữ pháp: lựa chọn nhiễu không còn hợp lý ngang đáp án (〜て vs 〜てから; mẫu khác cũng có trong câu), từ toàn kana ngắn (から, ここ) không còn khớp mọi câu.

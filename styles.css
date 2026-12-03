@@ -490,3 +490,33 @@ mark.gl { background: none; color: inherit; text-decoration: underline; text-dec
 /* Nhóm từ riêng */
 .gdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
 .item.grp { border-left: 4px solid var(--nk); align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Thứ tự nét kanji (dmak) */
+.kvg-wrap { position: relative; width: fit-content; max-width: 100%; margin: 6px auto 10px; }
+.kvg-stage { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; min-height: 150px; }
+.kvg-replay { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; font-size: 17px; }
+.kvg-opts { justify-content: center; gap: 18px; margin-top: 10px; }
+.kvg-speed { justify-content: center; align-items: center; margin-top: 10px; }
+.kvg-stage .dmak-svg { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; max-width: 100%; height: auto; }
+.kvg-ctl { justify-content: center; flex-wrap: wrap; gap: 6px; }
+
+/* ── Luyện viết (js/write.js) ── */
+.modes.wlevels { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 420px) { .modes.wlevels { grid-template-columns: 1fr; } }
+.wr-q { text-align: center; margin: 14px 0 10px; }
+.wr-q .mn { font-size: 20px; font-weight: 600; }
+.wr-slots { display: flex; justify-content: center; gap: 6px; margin-bottom: 8px; }
+.wr-slots span { min-width: 34px; padding: 2px 6px; text-align: center; font-size: 22px; border: 1px solid var(--line); border-radius: 8px; color: var(--mute); }
+.wr-slots span.on { border-color: var(--accent); color: var(--text); }
+.wr-main { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; justify-content: center; }
+.wr-cv { touch-action: none; width: min(100%, 380px); aspect-ratio: 1; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.wr-side { flex: 1; min-width: 220px; max-width: 380px; }
+.wr-prog { font-size: 22px; font-weight: 600; }
+.wr-msg { min-height: 26px; margin: 6px 0; font-weight: 600; }
+.wr-btns { gap: 8px; margin: 8px 0; }
+.wr-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 8px; }
+.wr-legend i:first-child { margin-left: 0; }
+.wr-log { margin-top: 8px; }
+.wr-log button { display: block; width: 100%; text-align: left; background: none; color: var(--text); border: 1px solid transparent; border-radius: 8px; padding: 3px 8px; font-size: 13px; }
+.wr-log button:hover { border-color: var(--line); }
+.wr-log button.on { border-color: var(--info); }
