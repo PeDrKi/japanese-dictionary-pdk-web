@@ -194,7 +194,7 @@ function runSession(cfg) {
     else if (m === 'kana') { hint = c.romaji || ''; prompt = `Nhập ${lab}${pos}:`; }
     else if (m === 'hanviet') { hint = c.reading_kana || (c.reading_on || '').split('、')[0]; prompt = 'Nhập âm Hán Việt:'; }
     else { hint = c.romaji || ''; prompt = `Nhập ${m === 'on' ? 'âm ON-yomi' : 'âm KUN-yomi'}${pos}:`; }
-    win.set(`<div class="page">${bar()}<div class="sp"></div><div style="max-width:240px;margin:0 auto">${paper(c)}</div>
+    win.set(`<div class="page">${bar()}<div class="sp"></div><div class="pw" style="max-width:240px;margin:0 auto">${paper(c)}</div>
       <div class="mute small" style="text-align:center;margin-top:8px;min-height:20px">${hint ? 'Gợi ý: ' + esc(hint) : ''}</div>
       <p style="text-align:center;margin:6px 0 8px;font-weight:600">${esc(prompt)}</p>
       ${['kana', 'on', 'kun'].includes(m) ? `<div class="chips" id="sc" role="group" aria-label="Kiểu chữ gõ (Ctrl+~ để đổi ở mọi ô nhập)" title="Ctrl+~ (phím dưới Esc) để đổi ở mọi ô nhập" style="justify-content:center;margin-bottom:8px"><button type="button" class="chip" data-s="1">あ Hiragana</button><button type="button" class="chip" data-s="2">ア Katakana</button><button type="button" class="chip" data-s="0">Abc Không đổi</button></div>` : ''}

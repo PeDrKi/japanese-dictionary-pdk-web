@@ -44,7 +44,7 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 - Nhiều thiết bị: tự gộp khi sửa khác trường, hộp thoại chọn khi sửa cùng một trường (xem phần [Xử lý xung đột](#xử-lý-xung-đột-nhiều-thiết-bị-bản-3)).
 
 **Giao diện**
-- Tối/sáng, bố cục điện thoại (thanh tab dưới) và máy tính (thanh bên), nút Back của điện thoại đóng hộp thoại, phím tắt cho máy tính (bấm `?`), công tắc tắt hiệu ứng chuyển động.
+- Tối/sáng, bố cục điện thoại (thanh tab dưới) và máy tính (thanh bên), xoay ngang được trên điện thoại và máy tính bảng, nút Back của điện thoại đóng hộp thoại, phím tắt cho máy tính (bấm `?`), công tắc tắt hiệu ứng chuyển động.
 
 Chưa có: xuất Anki (.apkg), đồng bộ ngược về file `.db`, dùng offline hoàn toàn (giao diện mở được offline, nhưng dữ liệu cần mạng để tải).
 
@@ -438,6 +438,7 @@ Mã ở `js/fx.js`. Mọi hiệu ứng ngắn (≤ 0.5 giây), chỉ dùng trans
 - v3.55: Ghép thẻ hiển thị bảng 2 cột × 5 hàng cố định.
 - v3.56: Luyện gõ nghĩa: nghĩa có nhiều vế ngăn bởi , ; / chỉ cần nhập 1 vế (vd. "Tháng / Mặt trăng"). Sửa trùng id form gõ với form bản dịch (gây lỗi JS khi bấm Enter).
 - v3.57: Giảm icon mặc định: bảng chọn icon gọn (4 nhóm ~30 icon); bộ thẻ/danh mục/kho mới không tự gán icon (danh sách bộ thẻ hiện chữ cái đầu); bỏ emoji trang trí trong nhãn nút/menu. Icon đã đặt trước đó giữ nguyên, không cần chạy lại schema.
+- v3.88: Xoay ngang trên điện thoại và máy tính bảng. Điện thoại nằm ngang (màn hình thấp): thanh tab dưới thu gọn, Luyện viết / Flashcard / Quiz / Luyện gõ chia hai cột (thẻ hoặc khung viết bên trái, đáp án và nút bên phải) nên không phải cuộn khi đang làm bài; Ghép thẻ vừa 5 hàng; thanh bên 9 mục vừa màn hình ≥ 900px nằm ngang; chừa lề an toàn cho tai thỏ (`safe-area-inset-left/right`). Máy tính bảng: khung viết to hơn (tối đa 520px, vẫn vừa chiều cao). Điện thoại dọc không đổi. Thêm test `landscape.spec.mjs`. Không đổi schema.
 - v3.87: Cài PWA không còn khóa màn hình dọc (`orientation: any`) nên luyện viết xoay ngang được trên máy tính bảng. Thêm header bảo mật cho mọi trang (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`) trong `vercel.json`. Luyện viết: chạm ngắn được tính là dấu chấm khi chữ có nét ngắn (vd. 犬, dấu ゛ của が); sau khi chấm, hoàn tác/viết lại có nhắc "kết quả đã được tính" (lượt ôn chỉ ghi theo lần chấm đầu). Không đổi schema.
 - v3.86: Dấu ✍ cạnh thẻ có thể luyện viết + bộ lọc "✍ Luyện viết được" (Thư viện → Bộ lọc). "Viết được" nay tính chính xác theo dữ liệu nét thật (kanji trong `kanji_strokes.txt`, kana có file KanjiVG) thay vì theo phạm vi ký tự. Vá khung viết: bỏ qua con trỏ thứ hai (lòng bàn tay), `getCoalescedEvents` rỗng, lỗi khi tải nét một chữ, bố cục độ khó trên màn hình nhỏ, giảm giật khi vẽ. Không đổi schema.
 - v3.85: Luyện viết (kiểu ôn thứ 5): viết chữ bằng chuột / ngón tay / bút, chấm từng nét theo thứ tự, hướng và hình của KanjiVG; 3 độ khó Dễ / Trung bình / Khó và 3 mức chính xác; thẻ nhiều chữ viết lần lượt từng chữ; kết quả ghi vào SRS. Không đổi schema.

@@ -522,3 +522,47 @@ mark.gl { background: none; color: inherit; text-decoration: underline; text-dec
 .wr-log button.on { border-color: var(--info); }
 
 .wr-ok { font-size: 13px; color: var(--accent); line-height: 1; }
+
+/* ── Xoay ngang (điện thoại / máy tính bảng) ──────────────────────────────── */
+/* Điện thoại có tai thỏ / thanh điều hướng nằm ngang: chừa lề an toàn hai bên (viewport-fit=cover) */
+#view, .full { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+nav#tabs { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+/* Khung viết to hơn khi còn chỗ (máy tính bảng), nhưng luôn vừa chiều cao màn hình */
+.wr-cv { width: min(100%, 520px, max(260px, calc(100dvh - 210px))); }
+/* Màn hình ngang thấp (điện thoại nằm ngang): thu gọn thanh điều hướng, tiêu đề, khoảng đệm */
+@media (orientation: landscape) and (max-height: 520px) {
+  :root { --nav-h: 48px; }
+  nav#tabs .g { font-size: 18px; }
+  nav#tabs .l { font-size: 10px; }
+  .badge { top: 2px; }
+  .studybar { padding: calc(6px + env(safe-area-inset-top)) 0 4px; }
+  .topbar { padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  /* Luyện viết: khung viết bên trái vừa khít chiều cao, đề + nút + kết quả bên phải → không phải cuộn khi đang viết */
+  .page:has(> .wr-q) { display: grid; grid-template-columns: min(calc(100dvh - 74px), 460px) minmax(0, 1fr); grid-template-rows: auto auto min-content min-content min-content 1fr; column-gap: 18px; align-items: start; max-width: 900px; }
+  .page:has(> .wr-q) > .studybar, .page:has(> .wr-q) > .prog { grid-column: 1 / -1; }
+  .page:has(> .wr-q) #wr, .page:has(> .wr-q) .wr, .page:has(> .wr-q) .wr-main { display: contents; }
+  .page:has(> .wr-q) #wr > :not(.wr) { grid-column: 1 / -1; }
+  .page:has(> .wr-q) .wr-cv { grid-column: 1; grid-row: 3 / span 4; width: 100%; }
+  .page:has(> .wr-q) .wr-q { grid-column: 2; margin: 2px 0 6px; text-align: left; }
+  .page:has(> .wr-q) .wr-slots { grid-column: 2; justify-content: flex-start; margin-bottom: 4px; }
+  .page:has(> .wr-q) .wr-side { grid-column: 2; min-width: 0; max-width: none; max-height: calc(100dvh - 150px); overflow-y: auto; }
+}
+/* Điện thoại nằm ngang rộng (≥ 900px → thanh bên): 8 mục phải vừa chiều cao */
+@media (min-width: 900px) and (max-height: 520px) { nav#tabs button { height: 44px; } nav#tabs .g { font-size: 18px; } nav#tabs .l { font-size: 10px; } }
+
+/* Ôn tập (Flashcard / Quiz / Gõ) khi nằm ngang thấp: thẻ bên trái, đáp án / nút bên phải → không phải cuộn */
+@media (orientation: landscape) and (max-height: 520px) {
+  .page:has(> .paper, > .pw) { display: grid; grid-template-columns: min(calc(100dvh - 96px), 320px) minmax(0, 1fr); grid-template-rows: auto auto repeat(7, min-content) 1fr; column-gap: 18px; align-items: start; max-width: 900px; }
+  .page:has(> .paper, > .pw) > .studybar, .page:has(> .paper, > .pw) > .prog { grid-column: 1 / -1; }
+  .page:has(> .paper, > .pw) > .sp { display: none; }
+  .page:has(> .paper, > .pw) > .paper, .page:has(> .paper, > .pw) > .pw { grid-column: 1; grid-row: 3 / span 8; max-width: none !important; margin: 0 !important; }
+  .page:has(> .paper, > .pw) > :not(.studybar):not(.prog):not(.sp):not(.paper):not(.pw) { grid-column: 2; }
+  .page:has(> .paper, > .pw) .answers { margin-top: 6px; gap: 8px; }
+  .page:has(> .paper, > .pw) .answers .opt { min-height: 50px; }
+}
+/* Ghép thẻ: 5 hàng phải vừa chiều cao màn hình ngang */
+@media (orientation: landscape) and (max-height: 520px) {
+  .mt-grid { gap: 10px; margin-top: 4px; }
+  .mt-col { height: calc(100dvh - 128px); min-height: 0; gap: 6px; }
+  .mt-item { padding: 2px 10px; }
+}
