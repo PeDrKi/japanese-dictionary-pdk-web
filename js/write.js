@@ -45,6 +45,20 @@ function wrGradeOne(u, i, ref, thr = WR.THR) {
   return { s: 'bad', tgt: ref[i], msg: 'sai hình (lệch ' + c.toFixed(1) + ')' };
 }
 const wrGrade = (us, ref, thr) => us.map((u, i) => wrGradeOne(u, i, ref, thr));
+// Chạm ngắn (không kéo) = "dấu chấm": chỉ nhận khi chữ có nét ngắn (vd. 丶 trong 犬, dấu ゛ của が).
+// Dựng nét ngắn cùng độ dài + hướng với nét ngắn gần chỗ chạm nhất, đặt tâm tại chỗ chạm → chấm được như mọi nét khác. Không có nét ngắn → null.
+const WR_DOT = 12;
+function wrDot(p, ref) {
+  let best = null, bd = 1e9;
+  for (const r of ref) {
+    const L = wrLen(r); if (L >= WR_DOT) continue;
+    const c = r[Math.floor(r.length / 2)], d = Math.hypot(c[0] - p[0], c[1] - p[1]);
+    if (d < bd) { bd = d; best = r; }
+  }
+  if (!best) return null;
+  const a = best[0], b = best[best.length - 1], m = best[Math.floor(best.length / 2)], dx = (b[0] - a[0]) / 2, dy = (b[1] - a[1]) / 2;
+  return [[p[0] - dx, p[1] - dy], [p[0], p[1]], [p[0] + dx, p[1] + dy]];
+}
 
 // ── Dữ liệu nét: dùng kho KanjiVG của app (tải / cache offline ở js/kanjivg.js) ──
 const wrChars = c => [...(c.character || '')].filter(ch => !/\s/.test(ch));
@@ -101,7 +115,7 @@ function wrMount(host, o) {
 
   const btn = n => q(`[data-w="${n}"]`);
   const setMsg = (h, c) => { const m = q('.wr-msg'); m.textContent = h; m.style.color = c ? `var(${c})` : ''; };
-  const startMsg = () => setMsg(level === 'easy' ? 'Viết nét thứ ' + (us.length + 1) + '.' : level === 'mid' ? 'Viết cả chữ (' + ref.length + ' nét).' : 'Viết cả chữ, xong thì bấm Chấm.');
+  const startMsg = () => setMsg((graded[ci] ? 'Kết quả chữ này đã được tính, viết thêm để luyện hoặc bấm Tiếp. ' : '') + (level === 'easy' ? 'Viết nét thứ ' + (us.length + 1) + '.' : level === 'mid' ? 'Viết cả chữ (' + ref.length + ' nét).' : 'Viết cả chữ, xong thì bấm Chấm.'));
   function load(i) {
     ci = i; ref = o.chars[i].ref; us = []; bad = null; res = null; sel = -1; showMine = false; t = 0; hideAns();
     cancelAnimationFrame(anim); btn('view').hidden = true; btn('next').hidden = !graded[i];
@@ -193,7 +207,8 @@ function wrMount(host, o) {
   });
   cv.addEventListener('pointercancel', e => { if (e.pointerId !== curId) return; cur = null; draw(); });
   cv.addEventListener('pointerup', e => {
-    if (!cur || e.pointerId !== curId) return; const u = cur; cur = null; if (wrLen(u) < 3) { draw(); return; }
+    if (!cur || e.pointerId !== curId) return; let u = cur; cur = null;
+    if (wrLen(u) < 3) { u = wrDot(u[0], ref); if (!u) { draw(); return; } }          // chạm ngắn: chỉ tính khi chữ có nét ngắn (dấu chấm)
     if (level === 'easy') {   // chấm ngay từng nét: sai thì phải viết lại đúng nét đó mới đi tiếp
       const i = us.length, r = wrGradeOne(u, i, ref, thr);
       if (r.s === 'ok') { us.push(u); draw(); if (us.length === ref.length) check(); else setMsg('Đúng. Viết nét thứ ' + (i + 2) + '.', '--ok'); }

@@ -49,3 +49,13 @@ test('wrEligible: khi đã nạp bảng nét → chỉ nhận chữ có dữ li�
     assert.equal(ok({ character: 'A日' }), false);
   } finally { app.run('KSTROKES = null'); }
 });
+test('wrDot: chạm ngắn chỉ thành nét khi chữ có nét ngắn; chấm đúng nếu chạm đúng chỗ', () => {
+  const short = [[60, 20], [62, 24], [64, 27]];            // nét ngắn kiểu 丶
+  const ref = [REF[0], REF[1], short];
+  const d = app.run('wrDot');
+  assert.equal(d([50, 50], REF), null);                               // chữ không có nét ngắn → bỏ qua chạm
+  const u = d([62, 23.5], ref);
+  assert.ok(u && u.length === 3);
+  assert.equal(grade(u, 2, ref), 'ok');                               // chạm đúng chỗ nét ngắn → đúng
+  assert.notEqual(grade(d([20, 90], ref), 2, ref), 'ok');             // chạm xa chỗ nét ngắn → không đúng
+});
