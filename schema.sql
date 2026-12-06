@@ -1331,5 +1331,264 @@ grant execute on function public.jp_sync_sig() to authenticated;
 create or replace function public.jp_schema_version() returns integer
 language sql stable as $$ select 19 $$;
 
+-- ============================================================================
+-- PHIÊN BẢN 20 — Phòng thi thử: đề thi trắc nghiệm tự soạn (mỗi câu 2–4 lựa chọn, 1–2 đáp án đúng) + lịch sử thi
+--   exams            đề thi (tên, thời gian, tùy chọn: hiện số đáp án cần chọn, trộn câu, trộn lựa chọn)
+--   exam_questions   câu hỏi của đề (options: mảng chữ; correct: mảng chỉ số 0-based của đáp án đúng)
+--   exam_attempts    mỗi lần nộp bài; detail lưu bản chụp từng câu + lựa chọn của người thi (đề sửa/xóa sau vẫn xem lại được)
+--   save_exam(jsonb) lưu đề + toàn bộ câu hỏi trong MỘT giao dịch (kiểm tra hợp lệ ở máy chủ)
+-- Giới hạn: 50 đề / tài khoản, 200 câu / đề, 500 bài thi lưu / tài khoản.
+-- ============================================================================
+create or replace function public.exam_q_ok(o text[], c smallint[]) returns boolean
+language sql immutable as $$
+  select cardinality(o) between 2 and 4
+     and cardinality(c) between 1 and 2 and cardinality(c) < cardinality(o)
+     and (select bool_and(btrim(x) <> '' and length(x) <= 300) from unnest(o) x)
+     and (select count(distinct btrim(x)) = cardinality(o) from unnest(o) x)
+     and (select bool_and(i >= 0 and i < cardinality(o)) from unnest(c) i)
+     and (select count(distinct i) = cardinality(c) from unnest(c) i)
+$$;
+
+create table if not exists public.exams (
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title             text not null check (length(btrim(title)) between 1 and 120),
+  description       text not null default '' check (length(description) <= 1000),
+  time_limit_min    integer check (time_limit_min is null or time_limit_min between 1 and 300),   -- null = không giới hạn
+  show_count        boolean not null default true,       -- hiện "Chọn 1" / "Chọn 2" khi làm bài
+  shuffle_questions boolean not null default false,
+  shuffle_options   boolean not null default false,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+create index if not exists exams_user on public.exams (user_id, updated_at desc);
+
+create table if not exists public.exam_questions (
+  id          uuid primary key default gen_random_uuid(),
+  exam_id     uuid not null references public.exams(id) on delete cascade,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  position    integer not null check (position >= 1),
+  question    text not null check (length(btrim(question)) between 1 and 1000),
+  options     text[] not null,
+  correct     smallint[] not null,
+  explanation text not null default '' check (length(explanation) <= 1000),
+  created_at  timestamptz not null default now()
+);
+alter table public.exam_questions drop constraint if exists exam_q_valid;
+alter table public.exam_questions add constraint exam_q_valid check (public.exam_q_ok(options, correct));
+create index if not exists exam_questions_exam on public.exam_questions (exam_id, position);
+
+create table if not exists public.exam_attempts (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  exam_id      uuid references public.exams(id) on delete set null,
+  exam_title   text not null check (length(exam_title) between 1 and 120),
+  total        integer not null check (total between 1 and 200),
+  score        integer not null check (score >= 0),
+  duration_sec integer not null default 0 check (duration_sec between 0 and 86400),
+  limit_min    integer check (limit_min is null or limit_min between 1 and 300),
+  timed_out    boolean not null default false,
+  detail       jsonb not null default '[]'::jsonb,
+  created_at   timestamptz not null default now()
+);
+alter table public.exam_attempts drop constraint if exists exam_attempt_valid;
+alter table public.exam_attempts add constraint exam_attempt_valid check (
+  score <= total and jsonb_typeof(detail) = 'array' and jsonb_array_length(detail) = total and pg_column_size(detail) < 600000);
+create index if not exists exam_attempts_user on public.exam_attempts (user_id, created_at desc);
+
+-- Mỗi bảng một hàm giới hạn riêng (PL/pgSQL không cho đọc new.exam_id khi bảng không có cột đó)
+create or replace function public.exam_limit_exams() returns trigger language plpgsql as $$
+begin
+  if (select count(*) from public.exams where user_id = new.user_id) >= 50 then raise exception 'Mỗi tài khoản tối đa 50 đề thi'; end if;
+  return new;
+end $$;
+create or replace function public.exam_limit_questions() returns trigger language plpgsql as $$
+begin
+  if (select count(*) from public.exam_questions where exam_id = new.exam_id) >= 200 then raise exception 'Mỗi đề tối đa 200 câu'; end if;
+  return new;
+end $$;
+create or replace function public.exam_limit_attempts() returns trigger language plpgsql as $$
+begin
+  if (select count(*) from public.exam_attempts where user_id = new.user_id) >= 500 then raise exception 'Lịch sử thi đã đủ 500 bài, hãy xóa bớt'; end if;
+  return new;
+end $$;
+drop function if exists public.exam_limits();
+drop trigger if exists trg_limit on public.exams;
+create trigger trg_limit before insert on public.exams for each row execute function public.exam_limit_exams();
+drop trigger if exists trg_limit on public.exam_questions;
+create trigger trg_limit before insert on public.exam_questions for each row execute function public.exam_limit_questions();
+drop trigger if exists trg_limit on public.exam_attempts;
+create trigger trg_limit before insert on public.exam_attempts for each row execute function public.exam_limit_attempts();
+drop trigger if exists trg_touch on public.exams;
+create trigger trg_touch before insert or update on public.exams for each row execute function public.touch_updated_at();
+
+alter table public.exams enable row level security;
+alter table public.exam_questions enable row level security;
+alter table public.exam_attempts enable row level security;
+drop policy if exists "own rows" on public.exams;
+create policy "own rows" on public.exams for all to authenticated
+  using (user_id = auth.uid() and public.jp_is_active()) with check (user_id = auth.uid() and public.jp_is_active());
+drop policy if exists "own rows" on public.exam_questions;
+create policy "own rows" on public.exam_questions for all to authenticated
+  using (user_id = auth.uid() and public.jp_is_active())
+  with check (user_id = auth.uid() and public.jp_is_active()
+              and exists (select 1 from public.exams e where e.id = exam_id and e.user_id = auth.uid()));
+drop policy if exists "own rows" on public.exam_attempts;
+create policy "own rows" on public.exam_attempts for all to authenticated
+  using (user_id = auth.uid() and public.jp_is_active())
+  with check (user_id = auth.uid() and public.jp_is_active()
+              and (exam_id is null or exists (select 1 from public.exams e where e.id = exam_id and e.user_id = auth.uid())));
+revoke all on public.exams, public.exam_questions, public.exam_attempts from anon;
+
+-- Lưu đề + câu hỏi trong một giao dịch. p = {id?, title, description, time_limit_min, show_count, shuffle_questions, shuffle_options,
+--   questions: [{question, options: [..], correct: [chỉ số 0-based], explanation}]}. Trả về id đề.
+create or replace function public.save_exam(p jsonb) returns uuid
+language plpgsql set search_path = public as $$
+declare
+  me uuid := auth.uid(); eid uuid; t text; lim int; qs jsonb := coalesce(p->'questions', '[]'::jsonb);
+  q jsonb; i int := 0; opts text[]; cor smallint[]; qt text;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  t := btrim(coalesce(p->>'title', ''));
+  if t = '' or length(t) > 120 then raise exception 'Tên đề thi phải từ 1 đến 120 ký tự'; end if;
+  if jsonb_typeof(qs) <> 'array' or jsonb_array_length(qs) not between 1 and 200 then
+    raise exception 'Đề thi phải có từ 1 đến 200 câu'; end if;
+  lim := nullif(p->>'time_limit_min', '')::int;
+  if lim is not null and (lim < 1 or lim > 300) then raise exception 'Thời gian thi từ 1 đến 300 phút'; end if;
+  eid := nullif(p->>'id', '')::uuid;
+  if eid is null then
+    insert into exams (title, description, time_limit_min, show_count, shuffle_questions, shuffle_options)
+    values (t, left(btrim(coalesce(p->>'description', '')), 1000), lim, coalesce((p->>'show_count')::boolean, true),
+            coalesce((p->>'shuffle_questions')::boolean, false), coalesce((p->>'shuffle_options')::boolean, false))
+    returning id into eid;
+  else
+    update exams set title = t, description = left(btrim(coalesce(p->>'description', '')), 1000), time_limit_min = lim,
+           show_count = coalesce((p->>'show_count')::boolean, true),
+           shuffle_questions = coalesce((p->>'shuffle_questions')::boolean, false),
+           shuffle_options = coalesce((p->>'shuffle_options')::boolean, false)
+     where id = eid and user_id = me;
+    if not found then raise exception 'Không tìm thấy đề thi'; end if;
+    delete from exam_questions where exam_id = eid;
+  end if;
+  for q in select * from jsonb_array_elements(qs) loop
+    i := i + 1;
+    qt := btrim(coalesce(q->>'question', ''));
+    select coalesce(array_agg(btrim(x) order by ord), '{}') into opts
+      from jsonb_array_elements_text(case when jsonb_typeof(q->'options') = 'array' then q->'options' else '[]'::jsonb end) with ordinality as e(x, ord);
+    select coalesce(array_agg(x::smallint order by ord), '{}') into cor
+      from jsonb_array_elements_text(case when jsonb_typeof(q->'correct') = 'array' then q->'correct' else '[]'::jsonb end) with ordinality as e(x, ord);
+    if qt = '' or length(qt) > 1000 then raise exception 'Câu %: nội dung phải từ 1 đến 1000 ký tự', i; end if;
+    if not exam_q_ok(opts, cor) then
+      raise exception 'Câu %: cần 2–4 lựa chọn khác nhau (không để trống) và 1–2 đáp án đúng, ít hơn số lựa chọn', i; end if;
+    insert into exam_questions (exam_id, position, question, options, correct, explanation)
+    values (eid, i, qt, opts, cor, left(btrim(coalesce(q->>'explanation', '')), 1000));
+  end loop;
+  return eid;
+end $$;
+revoke execute on function public.save_exam(jsonb) from public, anon;
+grant execute on function public.save_exam(jsonb) to authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 20 $$;
+
+-- ============================================================================
+-- Bản 21 — Phòng thi thử: mức độ + ngân hàng câu hỏi
+--   Mức độ: 1 Dễ, 2 Trung bình, 3 Khó, 4 Rất khó; null = chưa gán.
+--   exam_questions.difficulty  mức của từng câu trong đề
+--   exams.difficulty           mức do người ra đề chọn tay cho cả đề; null = tự tính từ các câu (ứng dụng tự tính)
+--   exam_bank                  ngân hàng câu hỏi dùng chung giữa các đề (câu được SAO CHÉP vào đề khi ghép đề, sửa ngân hàng không đổi đề cũ)
+--   save_exam                  nhận thêm difficulty (đề + từng câu)
+-- Giới hạn: 2000 câu trong ngân hàng / tài khoản.
+-- ============================================================================
+alter table public.exams          add column if not exists difficulty smallint check (difficulty between 1 and 4);
+alter table public.exam_questions add column if not exists difficulty smallint check (difficulty between 1 and 4);
+
+create table if not exists public.exam_bank (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  question    text not null check (length(btrim(question)) between 1 and 1000),
+  options     text[] not null,
+  correct     smallint[] not null,
+  explanation text not null default '' check (length(explanation) <= 1000),
+  difficulty  smallint check (difficulty between 1 and 4),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  constraint exam_bank_valid check (public.exam_q_ok(options, correct))
+);
+create index if not exists exam_bank_user on public.exam_bank (user_id, created_at desc);
+
+create or replace function public.exam_limit_bank() returns trigger language plpgsql as $$
+begin
+  if (select count(*) from public.exam_bank where user_id = new.user_id) >= 2000 then
+    raise exception 'Ngân hàng câu hỏi tối đa 2000 câu, hãy xóa bớt'; end if;
+  return new;
+end $$;
+drop trigger if exists trg_limit on public.exam_bank;
+create trigger trg_limit before insert on public.exam_bank for each row execute function public.exam_limit_bank();
+drop trigger if exists trg_touch on public.exam_bank;
+create trigger trg_touch before insert or update on public.exam_bank for each row execute function public.touch_updated_at();
+
+alter table public.exam_bank enable row level security;
+drop policy if exists "own rows" on public.exam_bank;
+create policy "own rows" on public.exam_bank for all to authenticated
+  using (user_id = auth.uid() and public.jp_is_active()) with check (user_id = auth.uid() and public.jp_is_active());
+revoke all on public.exam_bank from anon;
+
+-- save_exam bản 21: thêm difficulty (đề: tùy chọn, null = tự tính; câu: tùy chọn, null = chưa gán)
+create or replace function public.save_exam(p jsonb) returns uuid
+language plpgsql set search_path = public as $$
+declare
+  me uuid := auth.uid(); eid uuid; t text; lim int; qs jsonb := coalesce(p->'questions', '[]'::jsonb);
+  q jsonb; i int := 0; opts text[]; cor smallint[]; qt text; ed smallint; qd smallint;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  t := btrim(coalesce(p->>'title', ''));
+  if t = '' or length(t) > 120 then raise exception 'Tên đề thi phải từ 1 đến 120 ký tự'; end if;
+  if jsonb_typeof(qs) <> 'array' or jsonb_array_length(qs) not between 1 and 200 then
+    raise exception 'Đề thi phải có từ 1 đến 200 câu'; end if;
+  lim := nullif(p->>'time_limit_min', '')::int;
+  if lim is not null and (lim < 1 or lim > 300) then raise exception 'Thời gian thi từ 1 đến 300 phút'; end if;
+  ed := nullif(p->>'difficulty', '')::smallint;
+  if ed is not null and ed not between 1 and 4 then raise exception 'Mức độ của đề phải từ 1 (dễ) đến 4 (rất khó)'; end if;
+  eid := nullif(p->>'id', '')::uuid;
+  if eid is null then
+    insert into exams (title, description, time_limit_min, show_count, shuffle_questions, shuffle_options, difficulty)
+    values (t, left(btrim(coalesce(p->>'description', '')), 1000), lim, coalesce((p->>'show_count')::boolean, true),
+            coalesce((p->>'shuffle_questions')::boolean, false), coalesce((p->>'shuffle_options')::boolean, false), ed)
+    returning id into eid;
+  else
+    update exams set title = t, description = left(btrim(coalesce(p->>'description', '')), 1000), time_limit_min = lim,
+           show_count = coalesce((p->>'show_count')::boolean, true),
+           shuffle_questions = coalesce((p->>'shuffle_questions')::boolean, false),
+           shuffle_options = coalesce((p->>'shuffle_options')::boolean, false), difficulty = ed
+     where id = eid and user_id = me;
+    if not found then raise exception 'Không tìm thấy đề thi'; end if;
+    delete from exam_questions where exam_id = eid;
+  end if;
+  for q in select * from jsonb_array_elements(qs) loop
+    i := i + 1;
+    qt := btrim(coalesce(q->>'question', ''));
+    select coalesce(array_agg(btrim(x) order by ord), '{}') into opts
+      from jsonb_array_elements_text(case when jsonb_typeof(q->'options') = 'array' then q->'options' else '[]'::jsonb end) with ordinality as e(x, ord);
+    select coalesce(array_agg(x::smallint order by ord), '{}') into cor
+      from jsonb_array_elements_text(case when jsonb_typeof(q->'correct') = 'array' then q->'correct' else '[]'::jsonb end) with ordinality as e(x, ord);
+    qd := nullif(q->>'difficulty', '')::smallint;
+    if qt = '' or length(qt) > 1000 then raise exception 'Câu %: nội dung phải từ 1 đến 1000 ký tự', i; end if;
+    if not exam_q_ok(opts, cor) then
+      raise exception 'Câu %: cần 2–4 lựa chọn khác nhau (không để trống) và 1–2 đáp án đúng, ít hơn số lựa chọn', i; end if;
+    if qd is not null and qd not between 1 and 4 then raise exception 'Câu %: mức độ phải từ 1 (dễ) đến 4 (rất khó)', i; end if;
+    insert into exam_questions (exam_id, position, question, options, correct, explanation, difficulty)
+    values (eid, i, qt, opts, cor, left(btrim(coalesce(q->>'explanation', '')), 1000), qd);
+  end loop;
+  return eid;
+end $$;
+revoke execute on function public.save_exam(jsonb) from public, anon;
+grant execute on function public.save_exam(jsonb) to authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 21 $$;
+
 -- Báo cho API nạp lại cấu trúc mới ngay (cột version, hàm log_study)
 notify pgrst, 'reload schema';

@@ -566,3 +566,37 @@ nav#tabs { padding-left: env(safe-area-inset-left); padding-right: env(safe-area
   .mt-col { height: calc(100dvh - 128px); min-height: 0; gap: 6px; }
   .mt-item { padding: 2px 10px; }
 }
+
+/* ── Phòng thi thử ── */
+.ex-tick { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--mute); min-width: 34px; }
+.ex-tick input, .ex-sw input { width: 22px; height: 22px; accent-color: var(--ok); }
+.ex-sw { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.ex-sw + .ex-sw { border-top: 1px solid var(--line); }
+.ex-opt { display: flex; align-items: center; gap: 12px; }
+.ex-opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--surface2)); }
+.ex-mk { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border: 1.5px solid var(--line); border-radius: 7px; font-size: 14px; font-weight: 700; }
+.ex-opt[role="radio"] .ex-mk { border-radius: 50%; }
+.ex-opt.on .ex-mk { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; }
+.ex-n { min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; }
+.ex-n.done { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.ex-n.cur { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ex-time { font: 700 18px/1 var(--sans); font-variant-numeric: tabular-nums; padding: 6px 10px; border-radius: 10px; background: var(--surface2); }
+.ex-time.low { background: var(--bad); color: #1c0a08; }
+.ex-rv { border-left: 4px solid var(--line); }
+.ex-rv.ok { border-left-color: var(--ok); }
+.ex-rv.bad { border-left-color: var(--bad); }
+.ex-ok { color: var(--ok); } .ex-no { color: var(--bad); }
+.ex-rvo { display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin-top: 5px; border: 1px solid var(--line); border-radius: 10px; }
+.ex-rvo .ex-mk { border: none; width: 18px; }
+.ex-rvo.right { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.ex-rvo.wrong { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+
+/* ── Phòng thi thử: mức độ + ngân hàng (v3.90) ── */
+.ex-lv { --c: var(--mute); display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.6; vertical-align: middle;
+  color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.ex-lv.lv1 { --c: #3aa876; } .ex-lv.lv2 { --c: #4f9fd8; } .ex-lv.lv3 { --c: #e0902f; } .ex-lv.lv4 { --c: #d9534f; }
+.ex-lvsel { width: auto; min-width: 150px; padding: 6px 10px; margin-left: 8px; }
+.ex-stats { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: center; margin-top: 10px; }
+.ex-st { display: inline-flex; align-items: center; gap: 6px; }
+.ex-selbar { position: sticky; bottom: 8px; display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface2); border: 1px solid var(--accent); box-shadow: 0 6px 18px rgba(0,0,0,.25); }

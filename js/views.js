@@ -7,7 +7,7 @@ function render() {
   const v = $('#view'); if (!v) return;
   const sub = NAV.sub;
   if (sub) {
-    v.innerHTML = { stats: viewStats, trash: viewTrash, radicals: viewRadicals, radical: viewRadical, grammar: viewGrammar, conj: viewConj, trans: viewTrans, vault: viewVaults, vaultitem: viewVaultItem, transitem: viewTransItem, transedit: viewTransEdit, starters: viewStarters, admin: viewAdmin }[sub.name]?.(sub) || '';
+    v.innerHTML = { stats: viewStats, trash: viewTrash, radicals: viewRadicals, radical: viewRadical, grammar: viewGrammar, conj: viewConj, trans: viewTrans, vault: viewVaults, vaultitem: viewVaultItem, exam: viewExam, transitem: viewTransItem, transedit: viewTransEdit, starters: viewStarters, admin: viewAdmin }[sub.name]?.(sub) || '';
   } else {
     v.innerHTML = { today: viewToday, cards: viewCards, study: viewStudyLauncher, decks: viewDecks, grammar: viewGrammar, radicals: viewRadicals, stats: viewStats, conj: viewConj, trans: viewTrans, starters: viewStarters, more: viewMore }[NAV.tab]();
   }
@@ -557,6 +557,7 @@ function viewMore() {
     + link('文', 'Ngữ pháp', `${S.grammar_points.length} mẫu`, 'grammar')
     + link('訳', 'Bản dịch', `${S.translations.length} bài`, 'trans')
     + link('蔵', 'Kho thẻ', S.vaultOk ? `${S.vaults.length} kho · ${S.cards.filter(c => alive(c) && c.vault_id).length} thẻ đang cất` : 'Cần nâng cấp schema', 'vault')
+    + act('試', 'Phòng thi thử', 'Soạn đề trắc nghiệm và thi thử có tính giờ', 'examOpen')
     + link('部', 'Bộ thủ', 'Nhóm thẻ theo bộ', 'radicals')
     + act('合', 'Ghép kanji', 'Ghép kanji đã có thành từ mới', 'compound')
     + act('名', 'Nhóm từ riêng', S.groupOk ? `${allNameGroups().filter(g => groupCards(g.key).length).length} nhóm đang dùng · chọn màu, thêm trường` : 'Cần nâng cấp schema', 'groups'))}

@@ -17,9 +17,9 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.88
+## Phiên bản mới nhất: v3.90
 
-Xoay ngang trên điện thoại và máy tính bảng. Điện thoại nằm ngang (màn hình thấp): thanh tab dưới thu gọn, Luyện viết / Flashcard / Quiz / Luyện gõ chia hai cột (thẻ hoặc khung viết bên trái, đáp án và nút bên phải) nên không phải cuộn khi đang làm bài; Ghép thẻ vừa 5 hàng; thanh bên 9 mục vừa màn hình ≥ 900px nằm ngang; chừa lề an toàn cho tai thỏ (`safe-area-inset-left/right`). Máy tính bảng: khung viết to hơn (tối đa 520px, vẫn vừa chiều cao). Điện thoại dọc không đổi. Thêm test `landscape.spec.mjs`. Không đổi schema.
+Phòng thi thử có **mức độ** và **ngân hàng câu hỏi** (Khác → Phòng thi thử): mỗi câu và mỗi đề có mức Dễ / Trung bình / Khó / Rất khó (đề tự tính từ các câu, có thể chọn tay). Tab **Ngân hàng** là kho câu hỏi dùng chung: thêm / sửa / xóa, lọc theo mức, chọn nhiều câu rồi **Tạo đề**; khi soạn đề có thể **Thêm từ ngân hàng** hoặc **Bốc ngẫu nhiên theo mức** (vd 5 câu dễ + 3 câu khó). Khi thi chọn chỉ làm một vài mức; kết quả và lịch sử thống kê đúng/tổng theo từng mức; có thể **Thi ngẫu nhiên từ ngân hàng**. Câu được sao chép vào đề (sửa ngân hàng sau đó không đổi đề cũ). **Cần chạy lại toàn bộ `schema.sql` (bản 21).**
 
 Các bản trước: xem [CHANGELOG.md](CHANGELOG.md).
 
@@ -107,6 +107,8 @@ Chạy thử cục bộ: `python3 -m http.server 8000` rồi mở http://localho
 | 17 | Cộng đồng (đăng / xem / báo cáo) |
 | 18 | đề xuất thêm/sửa thẻ cho bộ công khai |
 | 19 | danh mục cho Ngữ pháp |
+| 20 | Phòng thi thử (đề, câu hỏi, lịch sử bài thi; hàm `save_exam`) |
+| 21 | Phòng thi thử: mức độ (câu + đề) và ngân hàng câu hỏi `exam_bank` |
 
 Luyện viết, thứ tự nét, ôn ngữ pháp và dấu ✍ **không cần** đổi schema.
 
@@ -126,6 +128,8 @@ js/  (nạp theo thứ tự trong index.html)
   tools.js   Jisho, CSV, nhập .db              backup.js  sao lưu / khôi phục
   grammar.js, gstudy.js  Ngữ pháp + ôn         conj.js    Chia động từ
   trans.js   Bản dịch                          vault.js   Kho thẻ
+  exam.js    Phòng thi thử (soạn đề, thi, lịch sử, mức độ)
+  exambank.js  Ngân hàng câu hỏi, ghép đề, bốc ngẫu nhiên
   admin.js, contrib.js  Cộng đồng, quản trị, đề xuất
   ime.js     gõ romaji → kana                  keys.js    phím tắt
   fx.js, auth-fx.js  hiệu ứng GSAP             main.js    khởi động

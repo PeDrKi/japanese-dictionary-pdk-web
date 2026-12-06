@@ -2,7 +2,7 @@
    Mô phỏng đủ phần của supabase-js mà app dùng: auth, from().select/insert/update/upsert/delete + eq/in/gte/order/range, rpc().
    Dữ liệu nằm trong window.__DB (test đọc/ghi trực tiếp để kiểm tra). Dữ liệu ban đầu: window.__SEED. */
 (() => {
-  const TABLES = ['cards', 'decks', 'deck_categories', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'study_sessions', 'starter_decks', 'starter_cards', 'starter_suggestions', 'grammar_points', 'grammar_categories', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'card_groups'];
+  const TABLES = ['cards', 'decks', 'deck_categories', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'study_sessions', 'starter_decks', 'starter_cards', 'starter_suggestions', 'grammar_points', 'grammar_categories', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'card_groups', 'exams', 'exam_questions', 'exam_attempts', 'exam_bank'];
   const seed = window.__SEED || {};
   const DB = window.__DB = { n: 0, calls: [], me: seed.me || { role: 'user', status: 'active' }, fail: null };
   for (const t of TABLES) DB[t] = JSON.parse(JSON.stringify(seed[t] || []));
@@ -46,7 +46,7 @@
           const row = { deleted_at: null, version: 1, created_at: nowIso(), updated_at: nowIso(), user_id: USER.id, ...raw };
           if (this.t === 'cards') Object.assign(row, { srs_interval: 1, srs_ease: 2.5, srs_due_date: null, status: 'new', is_favorite: false, ...raw });
           if (this.t === 'translations') row.glossary = row.glossary ?? null;   // cột có từ schema v12
-          if (this.t === 'cards' && !row.id) row.id = crypto.randomUUID();
+          if ((this.t === 'cards' || this.t.startsWith('exam')) && !row.id) row.id = crypto.randomUUID();
           if (this.t === 'vaults' && this.op === 'insert' && tab.some(r => String(r.name).trim().toLowerCase() === String(row.name).trim().toLowerCase())) return err('duplicate key value violates unique constraint "vaults_user_name"', '23505');
           const k = keyOf(this.t, row), i = tab.findIndex(r => keyOf(this.t, r) === k);
           if (i >= 0) {
@@ -68,6 +68,10 @@
         const gone = tab.filter(match), keep = tab.filter(r => !match(r)); if (keep.length !== tab.length) bump(); DB[this.t] = keep;
         if (this.t === 'vaults' && DB.cards) DB.cards.forEach(c => { if (gone.some(g => g.id === c.vault_id)) c.vault_id = null; });
         if (this.t === 'vaults' && DB.decks) DB.decks.forEach(c => { if (gone.some(g => g.id === c.vault_id)) c.vault_id = null; });   // on delete set null
+        if (this.t === 'exams') {   // schema 20: câu hỏi xóa theo đề (cascade), lịch sử giữ lại (set null)
+          DB.exam_questions = DB.exam_questions.filter(q => !gone.some(g => g.id === q.exam_id));
+          DB.exam_attempts.forEach(a => { if (gone.some(g => g.id === a.exam_id)) a.exam_id = null; });
+        }
         const cascade = { conj_forms: ['conj_cells', 'form_id'], conj_verbs: ['conj_cells', 'verb_id'] }[this.t];   // on delete cascade như schema.sql
         if (cascade && DB[cascade[0]]) DB[cascade[0]] = DB[cascade[0]].filter(r => !gone.some(g => g.id === r[cascade[1]]));
         return { data: null, error: null };
@@ -97,6 +101,24 @@
     jp_sync_sig: () => ({ data: 'sig-' + DB.n, error: null }),
     jp_me: () => ({ data: [DB.me], error: null }),
     log_study: logStudy,
+    // Phòng thi thử (schema 20): lưu đề + câu hỏi trong một lần, kiểm tra như hàm SQL save_exam
+    save_exam: a => {
+      const p = a.p || {}, t = String(p.title || '').trim(), qs = p.questions || [];
+      if (!t) return err('Chưa đặt tên đề thi'); if (!qs.length) return err('Đề cần ít nhất 1 câu hỏi');
+      for (let i = 0; i < qs.length; i++) {
+        const q = qs[i], o = q.options || [], c = q.correct || [];
+        if (!String(q.question || '').trim() || o.length < 2 || o.length > 4 || new Set(o.map(x => String(x).trim())).size !== o.length || o.some(x => !String(x).trim())
+          || (q.difficulty != null && ![1, 2, 3, 4].includes(q.difficulty)) || c.length < 1 || c.length > 2 || c.length >= o.length || c.some(x => x < 0 || x >= o.length) || new Set(c).size !== c.length) return err('Câu ' + (i + 1) + ': cần 2–4 lựa chọn khác nhau, 1–2 đáp án đúng');
+      }
+      let ex = p.id ? DB.exams.find(x => x.id === p.id) : null;
+      if (p.id && !ex) return err('Không tìm thấy đề thi');
+      if (p.difficulty != null && ![1, 2, 3, 4].includes(p.difficulty)) return err('Mức độ của đề phải từ 1 (dễ) đến 4 (rất khó)');
+      const f = { difficulty: p.difficulty ?? null, title: t, description: p.description || '', time_limit_min: p.time_limit_min ?? null, show_count: p.show_count !== false, shuffle_questions: !!p.shuffle_questions, shuffle_options: !!p.shuffle_options, updated_at: nowIso() };
+      if (ex) Object.assign(ex, f); else { if (DB.exams.length >= 50) return err('Mỗi tài khoản tối đa 50 đề thi'); ex = { id: crypto.randomUUID(), user_id: USER.id, created_at: nowIso(), ...f }; DB.exams.push(ex); }
+      DB.exam_questions = DB.exam_questions.filter(q => q.exam_id !== ex.id);
+      qs.forEach((q, i) => DB.exam_questions.push({ id: crypto.randomUUID(), exam_id: ex.id, user_id: USER.id, position: i + 1, question: q.question, options: q.options, correct: q.correct, explanation: q.explanation || '', difficulty: q.difficulty ?? null }));
+      bump(); return { data: ex.id, error: null };
+    },
     // Chế độ cộng đồng (schema 17) — mô phỏng đơn giản hành vi của các hàm máy chủ
     starter_counts: () => { const n = {}; DB.starter_cards.forEach(c => { n[c.deck_id] = (n[c.deck_id] || 0) + 1; }); return { data: Object.entries(n).map(([deck_id, c]) => ({ deck_id, n: c })), error: null }; },
     publish_community_deck: a => {
