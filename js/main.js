@@ -240,6 +240,8 @@ function touchActivity() {   // ghi nhận có dùng app (tối đa 1 lần/phú
 async function boot() {
   GUEST = false; AuthFX.destroy(); document.title = BASE_TITLE;
   if (!initSupabase()) return screenConfig();
+  const shareTok = typeof exSharedToken === 'function' ? exSharedToken() : '';   // link chia sẻ đề thi (?thi=…): làm bài ngay, không cần đăng nhập
+  if (shareTok) return exSharedBoot(shareTok);
   root().innerHTML = '<div class="auth"><div class="logo jp">日本語</div><p class="mute">Đang tải…</p></div>';
   const hashRes = await takeAuthHash();
   if (hashRes && hashRes.type === 'recovery') return screenNewPassword();

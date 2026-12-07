@@ -1,11 +1,12 @@
 /* exam.js — Phòng thi thử: đề trắc nghiệm do người dùng tự soạn (mỗi câu 2–4 lựa chọn, 1–2 đáp án đúng).
    Phần đầu là logic thuần (kiểm thử được bằng unit test); phần sau là giao diện: danh sách đề, soạn đề, làm bài, kết quả, lịch sử.
-   Dữ liệu nằm ở Supabase (bảng exams / exam_questions / exam_attempts, schema 20–21) — chỉ dùng khi có mạng.
-   Mức độ (1 Dễ … 4 Rất khó) gắn cho từng câu và cho cả đề; ngân hàng câu hỏi nằm ở js/exambank.js. */
+   Dữ liệu nằm ở Supabase (bảng exams / exam_questions / exam_attempts / exam_bank / exam_shares, schema 20–22) — chỉ dùng khi có mạng.
+   Mức độ (1 Dễ … 4 Rất khó) gắn cho từng câu và cho cả đề; ngân hàng câu hỏi + nhãn nằm ở js/exambank.js; nhập từ file ở js/eximport.js;
+   chia sẻ đề bằng link công khai ở js/examshare.js. */
 'use strict';
 
 const EX_MAX = { exams: 50, questions: 200, attempts: 500, minutes: 300, title: 120, desc: 1000, q: 1000, opt: 300, expl: 1000 };
-const EX_NEED = 'Cần chạy lại schema.sql (bản 21) trên Supabase để dùng Phòng thi thử.';
+const EX_NEED = 'Cần chạy lại schema.sql (bản 23) trên Supabase để dùng Phòng thi thử.';
 const EX_RUN_KEY = 'jp_exam_run', EX_PENDING_KEY = 'jp_exam_pending';
 
 // ═══ LOGIC THUẦN ════════════════════════════════════════════════════════════
@@ -126,10 +127,34 @@ function exDraw(bank, counts, rnd = Math.random) {
 // Khoá nhận biết câu trùng (nội dung + tập lựa chọn, không phân biệt thứ tự lựa chọn)
 const exQKey = q => String(q.question || '').trim() + '\u0001' + (q.options || []).map(o => String(o).trim()).sort().join('\u0001');
 // Bản sao một câu (từ đề hoặc ngân hàng) để ghép vào đề / lưu vào ngân hàng — chỉ giữ trường nội dung
-const exCopyQ = q => ({ question: q.question, options: [...q.options], correct: [...q.correct], explanation: q.explanation || '', difficulty: exLevel(q.difficulty) });
+const exCopyQ = q => ({ question: q.question, options: [...q.options], correct: [...q.correct], explanation: q.explanation || '', difficulty: exLevel(q.difficulty), ...(q.tags ? { tags: exTagsOf(q) } : {}) });
+
+// ── Nhãn (tag) của câu trong ngân hàng ──
+const EX_TAG = { count: 10, len: 30 };
+// "ngữ pháp, N3; kanji" → ['ngữ pháp', 'N3', 'kanji']: tách theo , ; 、 và xuống dòng; gọn khoảng trắng; bỏ rỗng; bỏ trùng (không phân biệt hoa thường, giữ cách viết đầu tiên)
+function exParseTags(input) {
+  const list = Array.isArray(input) ? input : String(input ?? '').split(/[,;，、；\n]+/), seen = new Set(), out = [];
+  list.forEach(t => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(), k = s.toLowerCase(); if (s && !seen.has(k)) { seen.add(k); out.push(s); } });
+  return out;
+}
+// '' nếu hợp lệ, ngược lại là câu báo lỗi. Khớp ràng buộc exam_tags_ok của schema.
+function exValidateTags(tags) {
+  if (tags.length > EX_TAG.count) return `mỗi câu tối đa ${EX_TAG.count} nhãn`;
+  const long = tags.find(t => t.length > EX_TAG.len);
+  return long ? `nhãn “${long.slice(0, 12)}…” dài quá ${EX_TAG.len} ký tự` : '';
+}
+const exTagsOf = q => exParseTags((q && q.tags) || []);
+const exHasTag = (q, tag) => !tag || exTagsOf(q).some(t => t.toLowerCase() === String(tag).toLowerCase());
+const exFilterTag = (questions, tag) => questions.filter(q => exHasTag(q, tag));
+// Các nhãn đang dùng trong ngân hàng: [{ tag, n }] — nhiều câu nhất trước, bằng nhau thì theo tên
+function exAllTags(bank) {
+  const m = new Map();
+  bank.forEach(q => exTagsOf(q).forEach(t => { const k = t.toLowerCase(), r = m.get(k) || { tag: t, n: 0 }; r.n++; m.set(k, r); }));
+  return [...m.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag, 'vi'));
+}
 
 // ═══ DỮ LIỆU ═══════════════════════════════════════════════════════════════
-const EX = { loaded: false, loading: false, error: '', exams: [], qn: {}, qlv: {}, attempts: [], tab: 'exams', pendingSaved: 0, lv: '', bank: null, bankLoading: false, blv: '', sel: new Set() };
+const EX = { loaded: false, loading: false, error: '', exams: [], qn: {}, qlv: {}, attempts: [], tab: 'exams', pendingSaved: 0, lv: '', bank: null, bankLoading: false, blv: '', btag: '', sel: new Set(), shares: {}, pub: {} };
 const exMissing = e => !!e && (['42P01', 'PGRST205', 'PGRST202', '42883'].includes(e.code) || /schema cache|does not exist/i.test(e.message || ''));
 const exErr = e => (exMissing(e) ? EX_NEED : (e && e.message) || String(e));
 
@@ -146,11 +171,15 @@ async function exLoad() {
   if (EX.loading) return; EX.loading = true; EX.error = '';
   try {
     await exFlushPending();
-    const [exams, qs, atts] = await Promise.all([
+    const [exams, qs, atts, shares, pubs] = await Promise.all([
       fetchAll('exams', q => q, 'id'),
       fetchAll('exam_questions', q => q, 'id', 'id,exam_id,difficulty'),
       fetchAll('exam_attempts', q => q, 'id', 'id,exam_id,exam_title,total,score,duration_sec,timed_out,created_at'),
+      fetchAll('exam_shares', q => q, 'id', 'exam_id,token').catch(() => []),   // thiếu schema 22 thì chỉ mất tính năng chia sẻ
+      fetchAll('community_exams', q => q.eq('created_by', S.user.id), 'id', 'id,source_exam,published').catch(() => []),   // thiếu schema 23 thì chỉ mất tính năng đăng lên cộng đồng
     ]);
+    EX.pub = {}; pubs.forEach(r => { if (r.source_exam) EX.pub[r.source_exam] = { id: r.id, published: r.published }; });
+    EX.shares = {}; shares.forEach(r => { EX.shares[r.exam_id] = r.token; });
     EX.exams = exams.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     EX.qn = {}; EX.qlv = {}; qs.forEach(q => { EX.qn[q.exam_id] = (EX.qn[q.exam_id] || 0) + 1; (EX.qlv[q.exam_id] = EX.qlv[q.exam_id] || []).push(q.difficulty); });
     EX.attempts = atts.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
@@ -172,11 +201,11 @@ function exResumeInfo() { const r = LS.get(EX_RUN_KEY, null); return r && r.uid 
 
 function viewExam() {
   if (!EX.loaded && !EX.loading && !EX.error) setTimeout(exLoad, 0);
-  const topBtn = EX.tab === 'exams' ? '<button class="btn primary" data-act="exNew">+ Đề mới</button>' : EX.tab === 'bank' ? '<button class="btn primary" data-act="exBNew">+ Câu mới</button>' : '';
+  const topBtn = EX.tab === 'exams' ? '<button class="btn" data-act="exImportExams">Nhập file</button><button class="btn primary" data-act="exNew">+ Đề mới</button>' : EX.tab === 'bank' ? '<button class="btn" data-act="exImportBank">Nhập file</button><button class="btn primary" data-act="exBNew">+ Câu mới</button>' : '';
   const top = pageTop('Phòng thi thử', true, EX.loaded ? topBtn : '');
   if (EX.error) return `<div class="page">${top}<div class="card small">${esc(EX.error)}</div><div class="sp"></div><button class="btn block" data-act="exRetry">Thử lại</button></div>`;
   if (!EX.loaded) return `<div class="page">${top}<div class="empty"><div class="g jp">試</div><p>Đang tải…</p></div></div>`;
-  const tabs = `<div class="chips"><button class="chip${EX.tab === 'exams' ? ' on' : ''}" data-act="exTab" data-tab="exams">Đề thi (${EX.exams.length})</button><button class="chip${EX.tab === 'bank' ? ' on' : ''}" data-act="exTab" data-tab="bank">Ngân hàng${EX.bank ? ` (${EX.bank.length})` : ''}</button><button class="chip${EX.tab === 'hist' ? ' on' : ''}" data-act="exTab" data-tab="hist">Lịch sử (${EX.attempts.length})</button></div>`;
+  const tabs = `<div class="chips"><button class="chip${EX.tab === 'exams' ? ' on' : ''}" data-act="exTab" data-tab="exams">Đề thi (${EX.exams.length})</button><button class="chip${EX.tab === 'bank' ? ' on' : ''}" data-act="exTab" data-tab="bank">Ngân hàng${EX.bank ? ` (${EX.bank.length})` : ''}</button><button class="chip${EX.tab === 'cx' ? ' on' : ''}" data-act="exTab" data-tab="cx">Cộng đồng${EXC.loaded ? ` (${EXC.list.filter(x => x.published).length})` : ''}</button><button class="chip${EX.tab === 'hist' ? ' on' : ''}" data-act="exTab" data-tab="hist">Lịch sử (${EX.attempts.length})</button></div>`;
   const run = exResumeInfo();
   const banner = run ? `<div class="card" style="margin-bottom:10px;border-color:var(--accent)"><div class="t"><b>Bài đang làm dở</b></div><div class="small mute">${esc(run.title)} · đã trả lời ${run.answers.filter(a => a.length).length}/${run.items.length} câu</div>
     <div class="row" style="margin-top:8px"><button class="btn primary grow" data-act="exResume">Tiếp tục</button><button class="btn danger" data-act="exDropRun">Bỏ bài này</button></div></div>` : '';
@@ -187,13 +216,15 @@ function viewExam() {
       || emptyBox('歴', 'Chưa có bài thi nào', 'Làm một đề để thấy kết quả ở đây.')}</div>`;
   } else if (EX.tab === 'bank') {
     body = exBankBody();
+  } else if (EX.tab === 'cx') {
+    body = exCxBody();
   } else {
     const lvOf = x => exExamLevel(x, EX.qlv[x.id]), shown = EX.exams.filter(x => EX.lv === '' || (EX.lv === '0' ? !lvOf(x) : lvOf(x) === Number(EX.lv)));
     const filt = EX.exams.length ? `<div class="chips" style="margin:10px 0 0">${[['', 'Mọi mức'], ...EX_LEVELS.map(l => [String(l.v), l.name]), ['0', 'Chưa có mức']].map(([v, t]) => `<button class="chip${EX.lv === v ? ' on' : ''}" data-act="exLv" data-v="${v}">${t}</button>`).join('')}</div>` : '';
     body = `${filt}<div class="list" style="margin-top:10px">${shown.map(x => { const n = EX.qn[x.id] || 0, l = exLast(x.id);
       return `<div class="item" style="align-items:flex-start;flex-wrap:wrap"><span class="grow" style="min-width:160px"><span class="t" style="white-space:normal">${esc(x.title)}</span> ${exLvBadge(lvOf(x))}<br>
-        <span class="s">${n} câu · ${exLimitText(x.time_limit_min)}${l ? ` · gần nhất ${l.score}/${l.total} (${exPct(l.score, l.total)}%)` : ''}</span>${x.description ? `<br><span class="s mute">${esc(x.description.length > 90 ? x.description.slice(0, 90) + '…' : x.description)}</span>` : ''}</span>
-        <span class="row"><button class="btn primary" data-act="exStart" data-id="${x.id}"${n ? '' : ' disabled'}>Thi</button><button class="btn" data-act="exEdit" data-id="${x.id}">Sửa</button><button class="btn danger" data-act="exDel" data-id="${x.id}" aria-label="Xóa đề">✕</button></span></div>`; }).join('')
+        <span class="s">${n} câu · ${exLimitText(x.time_limit_min)}${EX.shares[x.id] ? ' · đang chia sẻ' : ''}${EX.pub[x.id] ? ' · đã đăng cộng đồng' : ''}${l ? ` · gần nhất ${l.score}/${l.total} (${exPct(l.score, l.total)}%)` : ''}</span>${x.description ? `<br><span class="s mute">${esc(x.description.length > 90 ? x.description.slice(0, 90) + '…' : x.description)}</span>` : ''}</span>
+        <span class="row"><button class="btn primary" data-act="exStart" data-id="${x.id}"${n ? '' : ' disabled'}>Thi</button><button class="btn${EX.pub[x.id] ? ' ex-shared' : ''}" data-act="exPublish" data-id="${x.id}" aria-label="${EX.pub[x.id] ? 'Đề đã đăng lên cộng đồng — quản lý' : 'Đăng đề lên cộng đồng'}" title="${EX.pub[x.id] ? 'Đã đăng lên cộng đồng' : 'Đăng lên cộng đồng'}">🌐</button><button class="btn${EX.shares[x.id] ? ' ex-shared' : ''}" data-act="exShare" data-id="${x.id}" aria-label="${EX.shares[x.id] ? 'Đề đang được chia sẻ — quản lý link' : 'Chia sẻ đề'}" title="${EX.shares[x.id] ? 'Đang chia sẻ' : 'Chia sẻ'}">🔗</button><button class="btn" data-act="exEdit" data-id="${x.id}">Sửa</button><button class="btn danger" data-act="exDel" data-id="${x.id}" aria-label="Xóa đề">✕</button></span></div>`; }).join('')
       || emptyBox('試', EX.exams.length ? 'Không có đề nào ở mức này' : 'Chưa có đề thi nào', EX.exams.length ? 'Chọn “Mọi mức” để xem lại tất cả.' : 'Bấm “+ Đề mới” để soạn câu hỏi trắc nghiệm (2–4 lựa chọn, 1–2 đáp án đúng).')}</div>`;
   }
   return `<div class="page">${top}${banner}${tabs}${body}</div>`;
@@ -203,9 +234,9 @@ ACT.exTab = el => { EX.tab = el.dataset.tab; render(); };
 ACT.exLv = el => { EX.lv = el.dataset.v; render(); };
 ACT.exDel = async el => {
   const x = EX.exams.find(e => e.id === el.dataset.id); if (!x) return;
-  if (!await confirmBox(`Xóa đề “${x.title}”? Lịch sử các lần thi vẫn được giữ.`, 'Xóa', true)) return;
+  if (!await confirmBox(`Xóa đề “${x.title}”? Lịch sử các lần thi vẫn được giữ.${EX.shares[x.id] ? ' Link chia sẻ của đề này cũng sẽ ngừng hoạt động.' : ''}${EX.pub[x.id] ? ' Bản đã đăng lên cộng đồng vẫn giữ nguyên (gỡ ở tab Cộng đồng).' : ''}`, 'Xóa', true)) return;
   if (await guard(() => mut(sb.from('exams').delete().eq('id', x.id)), 'Đã xóa đề') !== undefined) {
-    EX.exams = EX.exams.filter(e => e.id !== x.id); delete EX.qn[x.id]; EX.attempts.forEach(a => { if (a.exam_id === x.id) a.exam_id = null; });
+    EX.exams = EX.exams.filter(e => e.id !== x.id); delete EX.qn[x.id]; delete EX.shares[x.id]; delete EX.pub[x.id]; EX.attempts.forEach(a => { if (a.exam_id === x.id) a.exam_id = null; });
     const r = exResumeInfo(); if (r && r.exam_id === x.id) LS.set(EX_RUN_KEY, null);
     render();
   }
@@ -233,6 +264,11 @@ function exOpenEditor(ed) {
     + `<option value=""${val ? '' : ' selected'}>${qi === undefined ? 'Tự tính từ các câu' : 'Chưa gán mức'}</option>`
     + EX_LEVELS.map(l => `<option value="${l.v}"${exLevel(val) === l.v ? ' selected' : ''}>${l.name}</option>`).join('') + '</select>';
   const autoName = () => exLevelName(exAutoLevel(ed.questions.map(q => q.difficulty)));
+  const tagField = (q, qi) => {
+    const cur = exTagsOf(q), have = new Set(cur.map(t => t.toLowerCase())), sug = exAllTags(EX.bank || []).filter(t => !have.has(t.tag.toLowerCase())).slice(0, 10);
+    return `<label class="field" style="margin:8px 0 0"><span class="small mute">Nhãn (cách nhau bằng dấu phẩy, tối đa ${EX_TAG.count} nhãn)</span><input class="input" data-f="tags" data-qi="${qi}" value="${esc(cur.join(', '))}" placeholder="vd. ngữ pháp, N3" aria-label="Nhãn của câu ${qi + 1}"></label>`
+      + (sug.length ? `<div class="chips" style="margin:6px 0 0">${sug.map(t => `<button class="chip" data-ea="tagadd" data-qi="${qi}" data-tag="${esc(t.tag)}">+ ${esc(t.tag)}</button>`).join('')}</div>` : '');
+  };
   const optRow = (q, qi, oi) => `<div class="row" style="margin-top:6px"><label class="ex-tick" title="Đáp án đúng"><input type="checkbox" data-ea="tick" data-qi="${qi}" data-oi="${oi}"${q.correct.includes(oi) ? ' checked' : ''} aria-label="Lựa chọn ${oi + 1} là đáp án đúng"><span>${'ABCD'[oi]}</span></label>
     <input class="grow input" data-f="opt" data-qi="${qi}" data-oi="${oi}" maxlength="${EX_MAX.opt}" value="${esc(q.options[oi])}" placeholder="Lựa chọn ${'ABCD'[oi]}" aria-label="Lựa chọn ${'ABCD'[oi]} của câu ${qi + 1}">
     ${q.options.length > 2 ? `<button class="iconbtn" data-ea="optdel" data-qi="${qi}" data-oi="${oi}" aria-label="Xóa lựa chọn">✕</button>` : ''}</div>`;
@@ -240,6 +276,7 @@ function exOpenEditor(ed) {
       ${fixedOne ? '' : `<button class="iconbtn" data-ea="qup" data-qi="${qi}" aria-label="Chuyển lên"${qi ? '' : ' disabled'}>↑</button><button class="iconbtn" data-ea="qdown" data-qi="${qi}" aria-label="Chuyển xuống"${qi < ed.questions.length - 1 ? '' : ' disabled'}>↓</button>
       <button class="iconbtn" data-ea="qdup" data-qi="${qi}" aria-label="Nhân đôi câu"${ed.questions.length >= EX_MAX.questions ? ' disabled' : ''}>⧉</button><button class="iconbtn" data-ea="qdel" data-qi="${qi}" aria-label="Xóa câu">✕</button>`}</div>
     <div class="row" style="margin-top:8px"><span class="small mute">Mức độ</span>${lvSel(q.difficulty, qi)}</div>
+    ${bankMode ? tagField(q, qi) : ''}
     <textarea class="input" data-f="question" data-qi="${qi}" rows="2" maxlength="${EX_MAX.q}" placeholder="Nội dung câu hỏi" aria-label="Nội dung câu ${qi + 1}" style="margin-top:8px;min-height:64px">${esc(q.question)}</textarea>
     <div class="small mute" style="margin-top:8px">Lựa chọn — tick ô vuông ở đầu dòng cho đáp án đúng (1–2 đáp án)</div>
     ${q.options.map((_, oi) => optRow(q, qi, oi)).join('')}
@@ -270,6 +307,7 @@ function exOpenEditor(ed) {
   win.el.addEventListener('input', e => {
     const t = e.target, f = t.dataset.f; if (!f) return;
     if (f === 'difficulty') { const v = t.value === '' ? null : Number(t.value); if (t.dataset.qi !== undefined) ed.questions[+t.dataset.qi].difficulty = v; else ed.difficulty = v; refreshAuto(); }
+    else if (f === 'tags') ed.questions[+t.dataset.qi].tags = exParseTags(t.value);
     else if (f === 'opt') ed.questions[+t.dataset.qi].options[+t.dataset.oi] = t.value;
     else if (f === 'question' || f === 'explanation') ed.questions[+t.dataset.qi][f] = t.value;
     else if (t.type === 'checkbox') ed[f] = t.checked;
@@ -309,6 +347,7 @@ function exOpenEditor(ed) {
     else if (a === 'qdown' && qi < qs.length - 1) [qs[qi + 1], qs[qi]] = [qs[qi], qs[qi + 1]];
     else if (a === 'qdup') { if (qs.length >= EX_MAX.questions) return; const c = JSON.parse(JSON.stringify(qs[qi])); delete c.bank_id; qs.splice(qi + 1, 0, c); }
     else if (a === 'optadd') { if (qs[qi].options.length < 4) qs[qi].options.push(''); }
+    else if (a === 'tagadd') qs[qi].tags = exParseTags([...exTagsOf(qs[qi]), b.dataset.tag]);
     else if (a === 'optdel') {
       const q = qs[qi]; q.options.splice(oi, 1);
       q.correct = q.correct.filter(i => i !== oi).map(i => (i > oi ? i - 1 : i));
@@ -338,11 +377,9 @@ function exOpenEditor(ed) {
 }
 
 // ═══ LÀM BÀI ════════════════════════════════════════════════════════════════
-ACT.exStart = async el => {
-  const x = EX.exams.find(e => e.id === el.dataset.id); if (!x) return;
-  if (exResumeInfo() && !await confirmBox('Đang có một bài làm dở. Bắt đầu đề mới sẽ bỏ bài đó.', 'Bắt đầu đề mới', true)) return;
-  const qs = await guard(() => exQuestions(x.id)); if (qs === undefined) return;
-  if (!qs.length) return toast('Đề này chưa có câu hỏi', true);
+// Hộp "Bắt đầu thi": x = đề (title, description, time_limit_min, show_count, …), qs = các câu; go(sub, title) được gọi khi bấm Bắt đầu
+// (sub = các câu sẽ thi sau khi lọc mức; title có thêm tên mức nếu chỉ thi một phần). Dùng chung cho đề của mình và đề nhận qua link.
+function exStartSheet(x, qs, go) {
   const cnt = exLevelCounts(qs), present = [1, 2, 3, 4, 0].filter(v => cnt[v] > 0), pick = new Set(present);
   const filterable = present.length > 1 && present.some(v => v > 0);   // chỉ hỏi chọn mức khi đề có từ 2 nhóm mức trở lên
   const body = () => {
@@ -357,22 +394,32 @@ ACT.exStart = async el => {
   const wire = () => {
     s.el.querySelectorAll('[data-lv]').forEach(c => { c.onclick = () => { const v = Number(c.dataset.lv); pick.has(v) ? pick.delete(v) : pick.add(v); s.sheet.innerHTML = '<div class="grab"></div>' + body(); wire(); }; });
     s.$('#ex-go').onclick = () => {
-      const sub = exFilterLevels(qs, pick), items = exBuildRun(x, sub), now = Date.now();
-      const partial = sub.length !== qs.length, names = [...pick].sort((p, q) => (p || 9) - (q || 9)).map(v => (v ? EX_LEVELS[v - 1].name : 'Chưa gán')).join(' + ');
-      const title = (partial ? `${x.title} · ${names}` : x.title).slice(0, EX_MAX.title);
-      const run = { uid: S.user.id, exam_id: x.id, title, limit_min: x.time_limit_min || null, show_count: !!x.show_count, items, answers: items.map(() => []), i: 0, started: now, deadline: x.time_limit_min ? now + x.time_limit_min * 60000 : null };
-      LS.set(EX_RUN_KEY, run); s.close(); setTimeout(() => exRun(run, () => ACT.exStart({ dataset: { id: x.id } })), 120);
+      const sub = exFilterLevels(qs, pick), partial = sub.length !== qs.length;
+      const names = [...pick].sort((p, q) => (p || 9) - (q || 9)).map(v => (v ? EX_LEVELS[v - 1].name : 'Chưa gán')).join(' + ');
+      s.close(); go(sub, (partial ? `${x.title} · ${names}` : x.title).slice(0, EX_MAX.title));
     };
   };
   wire();
+}
+ACT.exStart = async el => {
+  const x = EX.exams.find(e => e.id === el.dataset.id); if (!x) return;
+  if (exResumeInfo() && !await confirmBox('Đang có một bài làm dở. Bắt đầu đề mới sẽ bỏ bài đó.', 'Bắt đầu đề mới', true)) return;
+  const qs = await guard(() => exQuestions(x.id)); if (qs === undefined) return;
+  if (!qs.length) return toast('Đề này chưa có câu hỏi', true);
+  exStartSheet(x, qs, (sub, title) => {
+    const items = exBuildRun(x, sub), now = Date.now();
+    const run = { uid: S.user.id, exam_id: x.id, title, limit_min: x.time_limit_min || null, show_count: !!x.show_count, items, answers: items.map(() => []), i: 0, started: now, deadline: x.time_limit_min ? now + x.time_limit_min * 60000 : null };
+    LS.set(EX_RUN_KEY, run); setTimeout(() => exRun(run, () => ACT.exStart({ dataset: { id: x.id } })), 120);
+  });
 };
 ACT.exResume = () => { const r = exResumeInfo(); if (r) exRun(r, r.random ? () => exRandomSheet() : null); };
 ACT.exDropRun = async () => { if (await confirmBox('Bỏ bài đang làm dở? Các đáp án đã chọn sẽ mất.', 'Bỏ bài', true)) { LS.set(EX_RUN_KEY, null); render(); } };
 
-function exRun(run, againFn) {
+// opts (dùng khi làm đề nhận qua link, không đăng nhập): { shared: true, onExit(), saveAttempt(row) } — không đụng tới bài đang làm dở / lịch sử của app
+function exRun(run, againFn, opts = {}) {
   let timer = null, finished = false;
-  const persist = () => LS.set(EX_RUN_KEY, run);
-  const win = openFull('', { onClose: () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); render(); } });
+  const persist = () => { if (!opts.shared) LS.set(EX_RUN_KEY, run); };
+  const win = openFull('', { onClose: () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); opts.shared ? opts.onExit && opts.onExit() : render(); } });
   const left = () => (run.deadline ? Math.max(0, Math.ceil((run.deadline - Date.now()) / 1000)) : null);
   const timeTxt = () => { const l = left(); return l === null ? '' : exFmtDur(l); };
   function tick() {
@@ -399,7 +446,10 @@ function exRun(run, againFn) {
     else if (a === 'prev' && run.i > 0) { run.i--; persist(); paint(); win.el.scrollTop = 0; }
     else if (a === 'next' && run.i < run.items.length - 1) { run.i++; persist(); paint(); win.el.scrollTop = 0; }
     else if (a === 'goto') { run.i = +b.dataset.k; persist(); paint(); win.el.scrollTop = 0; }
-    else if (a === 'leave') { toast('Đã giữ bài làm — vào Phòng thi thử để tiếp tục'); win.close(); }
+    else if (a === 'leave') {
+      if (opts.shared) { if (await confirmBox('Thoát bài thi? Bài làm sẽ không được lưu.', 'Thoát', true)) win.close(); return; }
+      toast('Đã giữ bài làm — vào Phòng thi thử để tiếp tục'); win.close();
+    }
     else if (a === 'submit') {
       const blank = run.answers.filter(x => !x.length).length;
       if (!await confirmBox(blank ? `Còn ${blank} câu chưa trả lời. Nộp bài ngay?` : 'Nộp bài ngay?', 'Nộp bài')) return;
@@ -413,14 +463,17 @@ function exRun(run, againFn) {
     const dur = Math.min(86400, Math.max(0, Math.round((Date.now() - run.started) / 1000)));
     const lim = run.limit_min || null, shown = timedOut && lim ? Math.min(dur, lim * 60) : dur;
     const row = { exam_id: run.exam_id, exam_title: run.title, total, score, duration_sec: shown, limit_min: lim, timed_out: !!timedOut, detail: exDetail(run.items, run.answers) };
-    LS.set(EX_RUN_KEY, null);
     let saved = true;
-    try { await mut(sb.from('exam_attempts').insert(row)); EX.loaded = false; }
-    catch (err) {
-      saved = false; console.error(err);
-      LS.set(EX_PENDING_KEY, [...LS.get(EX_PENDING_KEY, []), { uid: S.user.id, row }]);
+    if (opts.shared) { if (opts.saveAttempt) await Promise.resolve(opts.saveAttempt(row)).catch(() => { }); }   // đã đăng nhập thì thử ghi vào lịch sử, lỗi thì bỏ qua
+    else {
+      LS.set(EX_RUN_KEY, null);
+      try { await mut(sb.from('exam_attempts').insert(row)); EX.loaded = false; }
+      catch (err) {
+        saved = false; console.error(err);
+        LS.set(EX_PENDING_KEY, [...LS.get(EX_PENDING_KEY, []), { uid: S.user.id, row }]);
+      }
     }
-    const again = againFn || (run.exam_id && EX.exams.some(e => e.id === run.exam_id) ? () => ACT.exStart({ dataset: { id: run.exam_id } }) : null);
+    const again = againFn || (opts.shared ? null : (run.exam_id && EX.exams.some(e => e.id === run.exam_id) ? () => ACT.exStart({ dataset: { id: run.exam_id } }) : null));
     exResult(win, row, saved, again ? () => { win.close(); again(); } : null);
   }
   paint(); tick(); timer = run.deadline ? setInterval(tick, 1000) : null;

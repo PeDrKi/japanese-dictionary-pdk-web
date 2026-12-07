@@ -19,7 +19,7 @@ export function loadApp(files = ['core'], extra = {}) {
     innerWidth: 1280, innerHeight: 800, ...extra,
   };
   const sandbox = {
-    console, setTimeout, clearTimeout, setInterval, clearInterval, URL, Blob, TextEncoder, TextDecoder, Intl, Date, Math, JSON, Map, Set, WeakMap, Promise,
+    console, setTimeout, clearTimeout, setInterval, clearInterval, URL, URLSearchParams, Blob, TextEncoder, TextDecoder, Intl, Date, Math, JSON, Map, Set, WeakMap, Promise,
     crypto: globalThis.crypto, fetch: async () => { throw new Error('fetch không có trong test đơn vị'); }, AbortSignal,
     localStorage: { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), clear: () => store.clear() },
     navigator: { onLine: true, userAgent: 'node-test' }, location: { hash: '', href: 'http://localhost/', reload: noop }, history: { pushState: noop, back: noop, state: null },

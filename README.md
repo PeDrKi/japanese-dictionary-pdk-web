@@ -17,9 +17,17 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.90
+## Phiên bản mới nhất: v3.92
 
-Phòng thi thử có **mức độ** và **ngân hàng câu hỏi** (Khác → Phòng thi thử): mỗi câu và mỗi đề có mức Dễ / Trung bình / Khó / Rất khó (đề tự tính từ các câu, có thể chọn tay). Tab **Ngân hàng** là kho câu hỏi dùng chung: thêm / sửa / xóa, lọc theo mức, chọn nhiều câu rồi **Tạo đề**; khi soạn đề có thể **Thêm từ ngân hàng** hoặc **Bốc ngẫu nhiên theo mức** (vd 5 câu dễ + 3 câu khó). Khi thi chọn chỉ làm một vài mức; kết quả và lịch sử thống kê đúng/tổng theo từng mức; có thể **Thi ngẫu nhiên từ ngân hàng**. Câu được sao chép vào đề (sửa ngân hàng sau đó không đổi đề cũ). **Cần chạy lại toàn bộ `schema.sql` (bản 21).**
+Phòng thi thử có thể **đăng đề lên cộng đồng** (Khác → Phòng thi thử → tab **Cộng đồng**):
+- Nút **🌐** ở mỗi đề: đăng / cập nhật / gỡ. Người dùng đã đăng nhập xem danh sách (lọc theo mức độ) và **chỉ xem + thi** — không có nút sao chép đề. Đáp án đúng và giải thích hiện cho người thi sau khi nộp bài.
+- Bản đăng là **bản chụp lúc đăng**: sửa hoặc xóa đề gốc không làm đổi bản đã đăng; muốn cập nhật thì bấm 🌐 → "Cập nhật bản đã đăng". Tối đa 30 đề đăng / người. Tên hiển thị tự nhớ (để trống = phần đầu email).
+- Kết quả người thi lưu vào Lịch sử của chính họ; người đăng không nhận được gì.
+- ⚑ **Báo cáo**: đủ 3 người báo thì đề tự ẩn; quản trị viên (web) thấy số báo cáo + lý do, ẩn / hiện lại / gỡ được.
+- Lưu ý: đáp án nằm trong dữ liệu gửi tới máy người thi nên về kỹ thuật vẫn có thể bị chép lại; app chỉ không cung cấp nút sao chép.
+- Desktop có đủ tab Cộng đồng, đăng / gỡ, thi và báo cáo (chưa có giao diện quản trị — việc đó làm trên web).
+
+**Cần chạy lại toàn bộ `schema.sql` (bản 23).**
 
 Các bản trước: xem [CHANGELOG.md](CHANGELOG.md).
 
@@ -93,7 +101,7 @@ Chưa có: xuất Anki (.apkg), đồng bộ ngược về file `.db`, dùng off
 Chạy thử cục bộ: `python3 -m http.server 8000` rồi mở http://localhost:8000 (tra Jisho cần Vercel).
 
 ## Schema Supabase
-`schema.sql` chạy lại nhiều lần không mất dữ liệu. **Khi có bản mới cần schema mới thì chạy lại TOÀN BỘ file**. App vẫn dùng được khi schema cũ, chỉ ẩn tính năng chưa hỗ trợ. Kiểm tra: `select public.jp_schema_version();` (hiện là **19**).
+`schema.sql` chạy lại nhiều lần không mất dữ liệu. **Khi có bản mới cần schema mới thì chạy lại TOÀN BỘ file**. App vẫn dùng được khi schema cũ, chỉ ẩn tính năng chưa hỗ trợ. Kiểm tra: `select public.jp_schema_version();` (hiện là **23**).
 
 | Schema | Tính năng cần |
 |---|---|
@@ -109,12 +117,15 @@ Chạy thử cục bộ: `python3 -m http.server 8000` rồi mở http://localho
 | 19 | danh mục cho Ngữ pháp |
 | 20 | Phòng thi thử (đề, câu hỏi, lịch sử bài thi; hàm `save_exam`) |
 | 21 | Phòng thi thử: mức độ (câu + đề) và ngân hàng câu hỏi `exam_bank` |
+| 22 | Phòng thi thử: nhãn cho câu ngân hàng (`exam_bank.tags`), chia sẻ đề bằng link (`exam_shares`, hàm `share_exam`, `get_shared_exam`, `import_shared_exam`) |
+| 23 | Phòng thi thử: đăng đề lên cộng đồng (`community_exams`, `community_exam_reports`, hàm `publish_community_exam`, `unpublish_community_exam`, `report_community_exam`, `admin_set_community_exam`, `admin_community_exam_reports`) |
 
 Luyện viết, thứ tự nét, ôn ngữ pháp và dấu ✍ **không cần** đổi schema.
 
 ## Cấu trúc thư mục
 ```
 index.html, styles.css, manifest.json, sw.js   vỏ PWA (sw.js: cache + VERSION)
+templates/                                     file mẫu nhập câu hỏi (mau-cau-hoi.xlsx, .csv)
 schema.sql                                     toàn bộ bảng, RLS, hàm RPC
 CHANGELOG.md                                   lịch sử mọi phiên bản (README chỉ nêu bản mới nhất)
 api/jisho.js                                   hàm Vercel tra Jisho
@@ -129,7 +140,10 @@ js/  (nạp theo thứ tự trong index.html)
   grammar.js, gstudy.js  Ngữ pháp + ôn         conj.js    Chia động từ
   trans.js   Bản dịch                          vault.js   Kho thẻ
   exam.js    Phòng thi thử (soạn đề, thi, lịch sử, mức độ)
-  exambank.js  Ngân hàng câu hỏi, ghép đề, bốc ngẫu nhiên
+  exambank.js  Ngân hàng câu hỏi, nhãn, ghép đề, bốc ngẫu nhiên
+  eximport.js  Nhập câu hỏi / đề từ .xlsx, .csv (đọc xlsx không cần thư viện)
+  examshare.js Chia sẻ đề bằng link công khai + trang làm bài cho người lạ
+  examcommunity.js Đề cộng đồng: đăng / gỡ, danh sách, thi, báo cáo, quản trị
   admin.js, contrib.js  Cộng đồng, quản trị, đề xuất
   ime.js     gõ romaji → kana                  keys.js    phím tắt
   fx.js, auth-fx.js  hiệu ứng GSAP             main.js    khởi động

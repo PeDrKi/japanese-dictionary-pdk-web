@@ -2,7 +2,7 @@
    Mô phỏng đủ phần của supabase-js mà app dùng: auth, from().select/insert/update/upsert/delete + eq/in/gte/order/range, rpc().
    Dữ liệu nằm trong window.__DB (test đọc/ghi trực tiếp để kiểm tra). Dữ liệu ban đầu: window.__SEED. */
 (() => {
-  const TABLES = ['cards', 'decks', 'deck_categories', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'study_sessions', 'starter_decks', 'starter_cards', 'starter_suggestions', 'grammar_points', 'grammar_categories', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'card_groups', 'exams', 'exam_questions', 'exam_attempts', 'exam_bank'];
+  const TABLES = ['cards', 'decks', 'deck_categories', 'deck_cards', 'radicals', 'radical_cards', 'user_decompositions', 'study_sessions', 'starter_decks', 'starter_cards', 'starter_suggestions', 'grammar_points', 'grammar_categories', 'conj_forms', 'conj_verbs', 'conj_cells', 'translations', 'vaults', 'card_groups', 'exams', 'exam_questions', 'exam_attempts', 'exam_bank', 'exam_shares', 'community_exams', 'community_exam_reports'];
   const seed = window.__SEED || {};
   const DB = window.__DB = { n: 0, calls: [], me: seed.me || { role: 'user', status: 'active' }, fail: null };
   for (const t of TABLES) DB[t] = JSON.parse(JSON.stringify(seed[t] || []));
@@ -14,6 +14,7 @@
   const KEYS = { deck_cards: ['deck_id', 'card_id'], radical_cards: ['radical_id', 'card_id'], user_decompositions: ['character'], conj_cells: ['verb_id', 'form_id'], cards: ['id'] };
   const keyOf = (t, r) => (KEYS[t] || ['id']).map(k => r[k]).join('|');
   const err = (message, code = 'XX000') => ({ data: null, error: { message, code } });
+  const tagsOk = t => Array.isArray(t) && t.length <= 10 && t.every(x => typeof x === 'string' && x === x.trim() && x.length >= 1 && x.length <= 30) && new Set(t.map(x => x.toLowerCase())).size === t.length;   // exam_tags_ok
 
   class Q {
     constructor(table) { this.t = table; this.op = 'select'; this.filters = []; this.orders = []; this.rng = null; this.sel = false; this.opts = {}; }
@@ -31,10 +32,14 @@
     run() {
       if (DB.fail && DB.fail.table === this.t && DB.fail.op === this.op) return DB.fail.result;
       DB.calls.push([this.op, this.t]);
+      if (this.denied) return err('permission denied for table ' + this.t, '42501');   // chưa đăng nhập: không đọc/ghi được bảng nào (như RLS)
       const tab = DB[this.t]; if (!tab) return err('relation "' + this.t + '" does not exist', '42P01');
       const match = r => this.filters.every(f => f(r));
+      if ((this.t === 'community_exams' || this.t === 'community_exam_reports') && this.op !== 'select') return err('permission denied for table ' + this.t, '42501');   // ghi chỉ qua hàm (schema 23)
       if (this.op === 'select') {
         let rows = tab.filter(match);
+        if (this.t === 'community_exams') rows = rows.filter(r => r.published || r.created_by === USER.id || DB.me.role === 'admin');   // RLS: đề bị ẩn chỉ chủ đề và admin thấy
+        if (this.t === 'community_exam_reports' && DB.me.role !== 'admin') rows = [];
         if (this.opts.head) return { data: null, error: null, count: rows.length };
         for (const [c, asc] of [...this.orders].reverse()) rows = [...rows].sort((a, b) => (a[c] > b[c] ? 1 : a[c] < b[c] ? -1 : 0) * (asc ? 1 : -1));
         if (this.rng) rows = rows.slice(this.rng[0], this.rng[1] + 1);
@@ -47,6 +52,7 @@
           if (this.t === 'cards') Object.assign(row, { srs_interval: 1, srs_ease: 2.5, srs_due_date: null, status: 'new', is_favorite: false, ...raw });
           if (this.t === 'translations') row.glossary = row.glossary ?? null;   // cột có từ schema v12
           if ((this.t === 'cards' || this.t.startsWith('exam')) && !row.id) row.id = crypto.randomUUID();
+          if (this.t === 'exam_bank') { row.tags = row.tags ?? []; if (!tagsOk(row.tags)) return err('new row for relation "exam_bank" violates check constraint "exam_bank_tags"', '23514'); }
           if (this.t === 'vaults' && this.op === 'insert' && tab.some(r => String(r.name).trim().toLowerCase() === String(row.name).trim().toLowerCase())) return err('duplicate key value violates unique constraint "vaults_user_name"', '23505');
           const k = keyOf(this.t, row), i = tab.findIndex(r => keyOf(this.t, r) === k);
           if (i >= 0) {
@@ -61,6 +67,7 @@
         bump(); return { data: this.sel || this.op === 'upsert' ? JSON.parse(JSON.stringify(out)) : null, error: null };
       }
       if (this.op === 'update') {
+        if (this.t === 'exam_bank' && this.patch && 'tags' in this.patch && !tagsOk(this.patch.tags)) return err('new row for relation "exam_bank" violates check constraint "exam_bank_tags"', '23514');
         const hit = tab.filter(match); hit.forEach(r => { Object.assign(r, this.patch, { version: (r.version || 1) + 1, updated_at: nowIso() }); });
         if (hit.length) bump(); return { data: this.sel ? JSON.parse(JSON.stringify(hit)) : null, error: null };
       }
@@ -70,6 +77,7 @@
         if (this.t === 'vaults' && DB.decks) DB.decks.forEach(c => { if (gone.some(g => g.id === c.vault_id)) c.vault_id = null; });   // on delete set null
         if (this.t === 'exams') {   // schema 20: câu hỏi xóa theo đề (cascade), lịch sử giữ lại (set null)
           DB.exam_questions = DB.exam_questions.filter(q => !gone.some(g => g.id === q.exam_id));
+          DB.exam_shares = DB.exam_shares.filter(q => !gone.some(g => g.id === q.exam_id));
           DB.exam_attempts.forEach(a => { if (gone.some(g => g.id === a.exam_id)) a.exam_id = null; });
         }
         const cascade = { conj_forms: ['conj_cells', 'form_id'], conj_verbs: ['conj_cells', 'verb_id'] }[this.t];   // on delete cascade như schema.sql
@@ -118,6 +126,52 @@
       DB.exam_questions = DB.exam_questions.filter(q => q.exam_id !== ex.id);
       qs.forEach((q, i) => DB.exam_questions.push({ id: crypto.randomUUID(), exam_id: ex.id, user_id: USER.id, position: i + 1, question: q.question, options: q.options, correct: q.correct, explanation: q.explanation || '', difficulty: q.difficulty ?? null }));
       bump(); return { data: ex.id, error: null };
+    },
+    // Chia sẻ đề (schema 22): link công khai, người lạ chỉ gọi được get_shared_exam
+    share_exam: a => {
+      if (!DB.isIn()) return err('Chưa đăng nhập'); const ex = DB.exams.find(x => x.id === a.p_exam && x.user_id === USER.id); if (!ex) return err('Không tìm thấy đề thi');
+      let sh = DB.exam_shares.find(x => x.exam_id === ex.id);
+      if (!sh) { sh = { id: crypto.randomUUID(), user_id: USER.id, exam_id: ex.id, token: Array.from({ length: 24 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join(''), created_at: nowIso() }; DB.exam_shares.push(sh); bump(); }
+      return { data: sh.token, error: null };
+    },
+    get_shared_exam: a => {
+      const sh = /^[0-9a-f]{24}$/.test(a.p_token || '') ? DB.exam_shares.find(x => x.token === a.p_token) : null; if (!sh) return { data: null, error: null };
+      const ex = DB.exams.find(x => x.id === sh.exam_id); if (!ex) return { data: null, error: null };
+      const qs = DB.exam_questions.filter(q => q.exam_id === ex.id).sort((x, y) => x.position - y.position).map(q => ({ question: q.question, options: q.options, correct: q.correct, explanation: q.explanation, difficulty: q.difficulty ?? null }));
+      return { data: JSON.parse(JSON.stringify({ title: ex.title, description: ex.description, time_limit_min: ex.time_limit_min, show_count: ex.show_count, shuffle_questions: ex.shuffle_questions, shuffle_options: ex.shuffle_options, difficulty: ex.difficulty ?? null, questions: qs })), error: null };
+    },
+    import_shared_exam: a => { if (!DB.isIn()) return err('Chưa đăng nhập'); const r = RPC.get_shared_exam(a); if (!r.data) return err('Link chia sẻ không tồn tại hoặc đã bị thu hồi'); return RPC.save_exam({ p: r.data }); },
+    // Đăng đề lên cộng đồng (schema 23)
+    publish_community_exam: a => {
+      if (!DB.isIn()) return err('Chưa đăng nhập'); const ex = DB.exams.find(x => x.id === a.p_exam && x.user_id === USER.id); if (!ex) return err('Không tìm thấy đề thi của bạn');
+      const qs = DB.exam_questions.filter(q => q.exam_id === ex.id).sort((x, y) => x.position - y.position); if (!qs.length) return err('Đề chưa có câu hỏi nào để đăng');
+      let cx = DB.community_exams.find(x => x.created_by === USER.id && x.source_exam === ex.id);
+      if (!cx && DB.community_exams.filter(x => x.created_by === USER.id).length >= 30) return err('Mỗi người đăng tối đa 30 đề — hãy gỡ bớt đề cũ');
+      const lvs = qs.map(q => q.difficulty).filter(Boolean), lv = ex.difficulty ?? (lvs.length ? Math.min(4, Math.max(1, Math.floor(lvs.reduce((p, c) => p + c, 0) / lvs.length + 0.5))) : null);
+      const f = { title: ex.title, description: ex.description || '', time_limit_min: ex.time_limit_min, show_count: ex.show_count, shuffle_questions: ex.shuffle_questions, shuffle_options: ex.shuffle_options, difficulty: lv,
+        owner_name: String(a.p_display_name || '').trim().slice(0, 40) || USER.email.split('@')[0], n_questions: qs.length, updated_at: nowIso(),
+        questions: qs.map(q => ({ question: q.question, options: q.options, correct: q.correct, explanation: q.explanation, difficulty: q.difficulty ?? null })) };
+      if (cx) Object.assign(cx, f); else { cx = { id: crypto.randomUUID(), created_by: USER.id, source_exam: ex.id, published: true, created_at: nowIso(), ...f }; DB.community_exams.push(cx); }
+      bump(); return { data: cx.id, error: null };
+    },
+    unpublish_community_exam: a => {
+      const i = DB.community_exams.findIndex(x => x.id === a.p_id && (x.created_by === USER.id || DB.me.role === 'admin')); if (i < 0) return err('Không tìm thấy đề hoặc bạn không có quyền gỡ');
+      DB.community_exams.splice(i, 1); bump(); return { data: null, error: null };
+    },
+    report_community_exam: a => {
+      const x = DB.community_exams.find(e => e.id === a.p_id && e.published && e.created_by !== USER.id); if (!x) return err('Không báo cáo được đề này');
+      if (!String(a.p_reason || '').trim()) return err('Hãy nhập lý do báo cáo');
+      const r = DB.community_exam_reports.find(e => e.exam_id === x.id && e.reporter === USER.id); if (r) r.reason = a.p_reason; else DB.community_exam_reports.push({ exam_id: x.id, reporter: USER.id, reason: a.p_reason });
+      if (DB.community_exam_reports.filter(e => e.exam_id === x.id).length >= 3) x.published = false; bump(); return { data: null, error: null };
+    },
+    admin_set_community_exam: a => {
+      if (DB.me.role !== 'admin') return err('Không có quyền quản trị'); const x = DB.community_exams.find(e => e.id === a.p_id); if (x) x.published = !!a.p_published;
+      if (a.p_published) DB.community_exam_reports = DB.community_exam_reports.filter(e => e.exam_id !== a.p_id); bump(); return { data: null, error: null };
+    },
+    admin_community_exam_reports: () => {
+      if (DB.me.role !== 'admin') return err('Không có quyền quản trị'); const m = {};
+      DB.community_exam_reports.forEach(r => { (m[r.exam_id] = m[r.exam_id] || { exam_id: r.exam_id, n: 0, reasons: [] }).n++; m[r.exam_id].reasons.push(r.reason); });
+      return { data: Object.values(m), error: null };
     },
     // Chế độ cộng đồng (schema 17) — mô phỏng đơn giản hành vi của các hàm máy chủ
     starter_counts: () => { const n = {}; DB.starter_cards.forEach(c => { n[c.deck_id] = (n[c.deck_id] || 0) + 1; }); return { data: Object.entries(n).map(([deck_id, c]) => ({ deck_id, n: c })), error: null }; },
@@ -194,6 +248,7 @@
   window.supabase = {
     createClient() {
       let signedIn = localStorage.getItem('fake-session') !== 'out' && seed.signedIn !== false;
+      DB.isIn = () => signedIn;
       return {
         auth: {
           async getSession() { return { data: { session: signedIn ? session() : null }, error: null }; },
@@ -204,7 +259,7 @@
           async updateUser() { return { data: { user: USER }, error: null }; },
           async setSession() { return { data: { session: session() }, error: null }; },
         },
-        from: t => new Q(t),
+        from: t => { const q = new Q(t); q.denied = !signedIn; return q; },
         async rpc(name, args) { DB.calls.push(['rpc', name]); const f = RPC[name]; return f ? f(args || {}) : err('function ' + name + ' does not exist', '42883'); },
       };
     },

@@ -1590,5 +1590,218 @@ grant execute on function public.save_exam(jsonb) to authenticated;
 create or replace function public.jp_schema_version() returns integer
 language sql stable as $$ select 21 $$;
 
+-- ============================================================================
+-- Bản 22 — Phòng thi thử: nhãn cho ngân hàng câu hỏi + chia sẻ đề bằng link công khai
+--   exam_bank.tags      nhãn tự đặt (tối đa 10 nhãn / câu, mỗi nhãn 1–30 ký tự, không trùng không phân biệt hoa thường)
+--   exam_shares         mỗi đề có tối đa 1 link chia sẻ (token ngẫu nhiên 24 ký tự hex). Link LUÔN hiển thị nội dung hiện tại của đề;
+--                       muốn ngừng chia sẻ thì thu hồi (xóa dòng) — link cũ chết, tạo lại sẽ ra link mới.
+--   share_exam(exam)    tạo (hoặc lấy) link của đề của chính mình
+--   get_shared_exam(t)  AI CŨNG GỌI ĐƯỢC (anon): trả nội dung đề (không kèm user_id), null nếu link sai/đã thu hồi
+--   import_shared_exam  người đã đăng nhập sao chép đề từ link về tài khoản của mình
+-- Người lạ không đăng nhập chỉ đọc được đề qua get_shared_exam; không đọc/ghi được bảng nào khác.
+-- ============================================================================
+alter table public.exam_bank add column if not exists tags text[] not null default '{}';
+
+create or replace function public.exam_tags_ok(t text[]) returns boolean language sql immutable as $$
+  select coalesce(array_length(t, 1), 0) <= 10
+     and not exists (select 1 from unnest(t) x where x is null or x <> btrim(x) or length(x) not between 1 and 30)
+     and (select count(distinct lower(x)) from unnest(t) x) = coalesce(array_length(t, 1), 0)
+$$;
+alter table public.exam_bank drop constraint if exists exam_bank_tags;
+alter table public.exam_bank add constraint exam_bank_tags check (public.exam_tags_ok(tags));
+
+create table if not exists public.exam_shares (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  exam_id    uuid not null unique references public.exams(id) on delete cascade,
+  token      text not null unique check (token ~ '^[0-9a-f]{24}$'),
+  created_at timestamptz not null default now()
+);
+alter table public.exam_shares enable row level security;
+drop policy if exists "own rows" on public.exam_shares;
+drop policy if exists "own read" on public.exam_shares;
+drop policy if exists "own delete" on public.exam_shares;
+create policy "own read" on public.exam_shares for select to authenticated
+  using (user_id = auth.uid() and public.jp_is_active());
+create policy "own delete" on public.exam_shares for delete to authenticated
+  using (user_id = auth.uid() and public.jp_is_active());
+revoke all on public.exam_shares from anon;
+revoke insert, update on public.exam_shares from authenticated;
+
+create or replace function public.share_exam(p_exam uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); tok text;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  if not exists (select 1 from exams where id = p_exam and user_id = me) then raise exception 'Không tìm thấy đề thi'; end if;
+  select token into tok from exam_shares where exam_id = p_exam;
+  if tok is null then
+    insert into exam_shares (user_id, exam_id, token)
+    values (me, p_exam, substr(replace(gen_random_uuid()::text, '-', ''), 1, 12) || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12))
+    on conflict (exam_id) do nothing;
+    select token into tok from exam_shares where exam_id = p_exam;
+  end if;
+  return tok;
+end $$;
+
+create or replace function public.get_shared_exam(p_token text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare eid uuid; r jsonb;
+begin
+  if p_token is null or p_token !~ '^[0-9a-f]{24}$' then return null; end if;
+  select exam_id into eid from exam_shares where token = p_token;
+  if eid is null then return null; end if;
+  select jsonb_build_object('title', e.title, 'description', e.description, 'time_limit_min', e.time_limit_min,
+           'show_count', e.show_count, 'shuffle_questions', e.shuffle_questions, 'shuffle_options', e.shuffle_options,
+           'difficulty', e.difficulty,
+           'questions', coalesce((select jsonb_agg(jsonb_build_object('question', q.question, 'options', to_jsonb(q.options),
+                'correct', to_jsonb(q.correct), 'explanation', q.explanation, 'difficulty', q.difficulty) order by q.position)
+              from exam_questions q where q.exam_id = e.id), '[]'::jsonb))
+    into r from exams e where e.id = eid;
+  return r;
+end $$;
+
+create or replace function public.import_shared_exam(p_token text) returns uuid
+language plpgsql set search_path = public as $$
+declare r jsonb;
+begin
+  if auth.uid() is null then raise exception 'Chưa đăng nhập'; end if;
+  r := get_shared_exam(p_token);
+  if r is null then raise exception 'Link chia sẻ không tồn tại hoặc đã bị thu hồi'; end if;
+  return save_exam(r);
+end $$;
+
+revoke execute on function public.share_exam(uuid), public.get_shared_exam(text), public.import_shared_exam(text) from public, anon;
+grant execute on function public.share_exam(uuid), public.import_shared_exam(text) to authenticated;
+grant execute on function public.get_shared_exam(text) to anon, authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 22 $$;
+
+-- ============================================================================
+-- PHIÊN BẢN 23 — Đăng đề thi lên cộng đồng (chỉ XEM và THI, không có nút sao chép)
+--   community_exams         bản CHỤP của đề tại lúc đăng (đăng lại = cập nhật bản chụp; sửa/xóa đề gốc không đổi bản đã đăng).
+--                           Mọi người dùng đã đăng nhập xem và thi được (kèm đáp án đúng + giải thích sau khi nộp bài). Mỗi người đăng tối đa 30 đề.
+--   publish_community_exam  đăng / cập nhật đề CỦA MÌNH      unpublish_community_exam  gỡ (người đăng hoặc admin)
+--   report_community_exam   báo cáo; đủ 3 người báo → tự ẩn chờ admin      admin_set_community_exam / admin_community_exam_reports  cho admin
+-- Ghi trực tiếp vào bảng bị chặn: mọi thay đổi đi qua các hàm trên.
+-- ============================================================================
+create table if not exists public.community_exams (
+  id                uuid primary key default gen_random_uuid(),
+  created_by        uuid not null references auth.users(id) on delete cascade,
+  source_exam       uuid,
+  title             text not null check (length(btrim(title)) between 1 and 120),
+  description       text not null default '' check (length(description) <= 1000),
+  time_limit_min    integer check (time_limit_min is null or time_limit_min between 1 and 300),
+  show_count        boolean not null default true,
+  shuffle_questions boolean not null default false,
+  shuffle_options   boolean not null default false,
+  difficulty        smallint check (difficulty is null or difficulty between 1 and 4),
+  owner_name        text not null check (length(btrim(owner_name)) between 1 and 40),
+  n_questions       integer not null check (n_questions between 1 and 200),
+  questions         jsonb not null check (jsonb_typeof(questions) = 'array'),
+  published         boolean not null default true,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+create unique index if not exists community_exams_src on public.community_exams (created_by, source_exam) where source_exam is not null;
+create index if not exists community_exams_pub on public.community_exams (published, updated_at desc);
+alter table public.community_exams enable row level security;
+drop policy if exists "read community exams" on public.community_exams;
+create policy "read community exams" on public.community_exams for select to authenticated
+  using (public.jp_is_active() and (published or public.jp_is_admin() or created_by = auth.uid()));
+revoke all on public.community_exams from anon;
+revoke insert, update, delete on public.community_exams from authenticated;
+
+create table if not exists public.community_exam_reports (
+  id         uuid primary key default gen_random_uuid(),
+  exam_id    uuid not null references public.community_exams(id) on delete cascade,
+  reporter   uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  reason     text not null check (length(btrim(reason)) between 1 and 300),
+  created_at timestamptz not null default now(),
+  unique (exam_id, reporter)
+);
+alter table public.community_exam_reports enable row level security;
+drop policy if exists "admin read exam reports" on public.community_exam_reports;
+create policy "admin read exam reports" on public.community_exam_reports for select to authenticated using (public.jp_is_admin());
+revoke all on public.community_exam_reports from anon;
+revoke insert, update, delete on public.community_exam_reports from authenticated;
+
+create or replace function public.publish_community_exam(p_exam uuid, p_display_name text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); e exams; n int; qs jsonb; cid uuid; who text; lv smallint; others int;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  select * into e from exams where id = p_exam and user_id = me;
+  if not found then raise exception 'Không tìm thấy đề thi của bạn (hãy tải lại trang rồi thử lại)'; end if;
+  select count(*), jsonb_agg(jsonb_build_object('question', q.question, 'options', to_jsonb(q.options), 'correct', to_jsonb(q.correct),
+           'explanation', q.explanation, 'difficulty', q.difficulty) order by q.position)
+    into n, qs from exam_questions q where q.exam_id = p_exam;
+  if n < 1 then raise exception 'Đề chưa có câu hỏi nào để đăng'; end if;
+  who := left(coalesce(nullif(btrim(p_display_name), ''), (select split_part(email, '@', 1) from auth.users where id = me), 'Ẩn danh'), 40);
+  lv := coalesce(e.difficulty, (select least(4, greatest(1, floor(avg(q.difficulty) + 0.5)))::smallint from exam_questions q where q.exam_id = p_exam and q.difficulty is not null));
+  select id into cid from community_exams where created_by = me and source_exam = p_exam;
+  select count(*) into others from community_exams where created_by = me and source_exam is distinct from p_exam;
+  if cid is null and others >= 30 then raise exception 'Mỗi người đăng tối đa 30 đề — hãy gỡ bớt đề cũ'; end if;
+  if cid is not null then
+    update community_exams set title = e.title, description = coalesce(e.description, ''), time_limit_min = e.time_limit_min, show_count = e.show_count,
+           shuffle_questions = e.shuffle_questions, shuffle_options = e.shuffle_options, difficulty = lv, owner_name = who,
+           n_questions = n, questions = qs, updated_at = now() where id = cid;
+  else
+    insert into community_exams (created_by, source_exam, title, description, time_limit_min, show_count, shuffle_questions, shuffle_options,
+                                 difficulty, owner_name, n_questions, questions)
+    values (me, p_exam, e.title, coalesce(e.description, ''), e.time_limit_min, e.show_count, e.shuffle_questions, e.shuffle_options, lv, who, n, qs)
+    returning id into cid;
+  end if;
+  return cid;
+end $$;
+
+create or replace function public.unpublish_community_exam(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'Chưa đăng nhập'; end if;
+  delete from community_exams where id = p_id and (created_by = auth.uid() or jp_is_admin());
+  if not found then raise exception 'Không tìm thấy đề hoặc bạn không có quyền gỡ'; end if;
+end $$;
+
+create or replace function public.report_community_exam(p_id uuid, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); n int;
+begin
+  if me is null then raise exception 'Chưa đăng nhập'; end if;
+  if not jp_is_active() then raise exception 'Tài khoản đang bị khóa'; end if;
+  if coalesce(btrim(p_reason), '') = '' then raise exception 'Hãy nhập lý do báo cáo'; end if;
+  if not exists (select 1 from community_exams where id = p_id and published and created_by <> me) then raise exception 'Không báo cáo được đề này'; end if;
+  insert into community_exam_reports (exam_id, reason) values (p_id, left(btrim(p_reason), 300))
+    on conflict (exam_id, reporter) do update set reason = excluded.reason, created_at = now();
+  select count(*) into n from community_exam_reports where exam_id = p_id;
+  if n >= 3 then update community_exams set published = false where id = p_id; end if;
+end $$;
+
+create or replace function public.admin_set_community_exam(p_id uuid, p_published boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not jp_is_admin() then raise exception 'Không có quyền quản trị'; end if;
+  update community_exams set published = p_published where id = p_id;
+  if p_published then delete from community_exam_reports where exam_id = p_id; end if;
+end $$;
+
+create or replace function public.admin_community_exam_reports() returns table (exam_id uuid, n bigint, reasons text[])
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not jp_is_admin() then raise exception 'Không có quyền quản trị'; end if;
+  return query select r.exam_id, count(*), array_agg(r.reason order by r.created_at desc) from community_exam_reports r group by r.exam_id;
+end $$;
+
+revoke execute on function public.publish_community_exam(uuid, text), public.unpublish_community_exam(uuid), public.report_community_exam(uuid, text),
+  public.admin_set_community_exam(uuid, boolean), public.admin_community_exam_reports() from public, anon;
+grant execute on function public.publish_community_exam(uuid, text), public.unpublish_community_exam(uuid), public.report_community_exam(uuid, text),
+  public.admin_set_community_exam(uuid, boolean), public.admin_community_exam_reports() to authenticated;
+
+create or replace function public.jp_schema_version() returns integer
+language sql stable as $$ select 23 $$;
+
 -- Báo cho API nạp lại cấu trúc mới ngay (cột version, hàm log_study)
 notify pgrst, 'reload schema';
