@@ -50,8 +50,8 @@ export default async ({ session }) => {
     await open(page); await page.click('[data-act=exTab][data-tab=cx]'); await page.waitForSelector('[data-act=excTake]');
     check('thấy đề đang hiện, KHÔNG thấy đề bị ẩn', (await txt('#view')).includes('Đề N5 của Lan') && !(await txt('#view')).includes('Đề đã ẩn') && (await page.locator('[data-act=excTake]').count()) === 1);
     check('hiện tên người đăng + số câu; không có nút sao chép / lưu về', (await txt('#view')).includes('bởi Cô Lan') && (await txt('#view')).includes('2 câu') && (await page.locator('[data-act*=Copy], [data-act*=copy], [data-act*=Import]').count()) === 0);
-    check('số đề hiện trên tab', (await txt('[data-act=exTab][data-tab=cx]')).includes('(1)'));
-    await page.click('[data-act=excLv][data-v="4"]'); check('lọc mức Rất khó → không có đề', (await page.locator('[data-act=excTake]').count()) === 0); await page.click('[data-act=excLv][data-v="2"]');
+    await page.click('[data-act=excLv][data-v="4"]'); await page.waitForSelector('#cxbody .empty b:has-text("Không có đề nào ở mức này")'); check('lọc mức Rất khó → không có đề', (await page.locator('[data-act=excTake]').count()) === 0);
+    await page.click('[data-act=excLv][data-v="2"]'); await page.waitForSelector('[data-act=excTake]');
     check('lọc mức Trung bình → có đề', (await page.locator('[data-act=excTake]').count()) === 1);
     await page.click('[data-act=excTake]'); await page.waitForSelector('#ex-go');
     check('hộp bắt đầu hiện tên đề', (await txt('.sheet')).includes('Đề N5 của Lan')); await page.click('#ex-go'); await page.waitForSelector('.ex-opt');
@@ -91,4 +91,49 @@ export default async ({ session }) => {
     await page.click('[data-act=exTab][data-tab=cx]'); await page.waitForSelector('[data-act=excRetry]');
     check('thiếu bảng: hướng dẫn chạy lại schema (bản 23), không treo', (await page.locator('#view').innerText()).includes('bản 23'));
   }, { name: 'cx-noschema' });
+
+  // ── tìm kiếm / sắp xếp / tải thêm (v3.94) ──
+  const MANY = Array.from({ length: 45 }, (_, i) => CX('m' + String(i).padStart(2, '0'), O, (i % 5 === 0 ? 'Kanji ' : 'Ngữ pháp ') + String(i).padStart(2, '0'), { updated_at: `2026-11-${String(10 + (i % 18)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}:00:00Z`, n_questions: 1 + (i % 7), difficulty: i % 4 === 3 ? null : 1 + (i % 3), owner_name: i === 7 ? 'Thầy Hùng' : 'Cô Lan', description: i === 9 ? 'chuyên về trợ từ' : '' }));
+  await session({ ...SEED, ...MINE, community_exams: MANY }, async ({ page, check, db, errors }) => {
+    const txt = async sel => (await page.locator(sel).innerText());
+    const n = () => page.locator('[data-act=excTake]').count();
+    const calls = async () => (await page.evaluate(() => window.__DB.calls.filter(c => c[1] === 'community_exams').length));
+    await open(page); await page.click('[data-act=exTab][data-tab=cx]'); await page.waitForSelector('[data-act=excTake]');
+    check('trang đầu: đúng 20 đề + nút Tải thêm', (await n()) === 20 && (await page.locator('[data-act=excMore]').count()) === 1, String(await n()));
+    await page.click('[data-act=excMore]'); await page.waitForFunction(() => document.querySelectorAll('[data-act=excTake]').length === 40);
+    check('Tải thêm: 40 đề, vẫn còn nút', (await page.locator('[data-act=excMore]').count()) === 1);
+    await page.click('[data-act=excMore]'); await page.waitForFunction(() => document.querySelectorAll('[data-act=excTake]').length === 45);
+    const ids = await page.locator('[data-act=excTake]').evaluateAll(a => a.map(x => x.dataset.id));
+    check('trang cuối: đủ 45 đề, không trùng, hết nút Tải thêm', new Set(ids).size === 45 && (await page.locator('[data-act=excMore]').count()) === 0);
+    // tìm kiếm (gõ liên tục chỉ gọi máy chủ khi dừng gõ; ô nhập giữ nguyên con trỏ)
+    const c0 = await calls(); await page.click('#cxq'); await page.keyboard.type('kanji', { delay: 30 }); await page.waitForTimeout(700);
+    check('tìm "kanji": 9 đề, tất cả tên có Kanji', (await n()) === 9 && (await page.locator('.item .t').allInnerTexts()).every(t => /kanji/i.test(t)), String(await n()));
+    check('gõ 5 ký tự chỉ gọi máy chủ 1 lần (đã chờ dừng gõ)', (await calls()) - c0 === 1, String((await calls()) - c0));
+    check('ô tìm vẫn đang được chọn (không mất con trỏ)', await page.evaluate(() => document.activeElement && document.activeElement.id === 'cxq'));
+    await page.fill('#cxq', 'hùng'); await page.waitForTimeout(600);
+    check('tìm theo tên người đăng (không phân biệt hoa thường)', (await n()) === 1 && (await txt('#cxbody')).includes('Thầy Hùng'));
+    await page.fill('#cxq', 'TRỢ TỪ'); await page.waitForTimeout(600);
+    check('tìm trong mô tả', (await n()) === 1);
+    await page.fill('#cxq', 'zzzkhongco'); await page.waitForTimeout(600);
+    check('không có kết quả: báo rõ từ khóa, không có nút Tải thêm', (await txt('#cxbody')).includes('Không tìm thấy đề nào cho “zzzkhongco”') && (await n()) === 0);
+    await page.fill('#cxq', '50%_(),"\\*'); await page.waitForTimeout(600);
+    check('ký tự đặc biệt không làm hỏng truy vấn (không có nút Thử lại)', (await page.locator('[data-act=excRetry]').count()) === 0);
+    await page.fill('#cxq', ''); await page.waitForTimeout(600);
+    check('xóa từ khóa → về 20 đề đầu', (await n()) === 20);
+    // sắp xếp
+    await page.selectOption('#cxsort', 'name'); await page.waitForTimeout(500);
+    let t = await page.locator('.item .t').allInnerTexts();
+    check('sắp theo tên A–Z (Kanji trước Ngữ pháp)', t[0].startsWith('Kanji 00') && t.slice(0, 9).every(x => x.startsWith('Kanji')), t.slice(0, 3).join(' | '));
+    await page.selectOption('#cxsort', 'size'); await page.waitForTimeout(500);
+    const sizes = (await page.locator('.item .s').allInnerTexts()).filter(x => /câu ·/.test(x)).map(x => Number(x.match(/(\d+) câu/)[1]));
+    check('sắp theo số câu giảm dần', sizes.length === 20 && sizes.every((v, i) => i === 0 || sizes[i - 1] >= v) && sizes[0] === 7, sizes.join(','));
+    await page.selectOption('#cxsort', 'new'); await page.waitForTimeout(500);
+    // lọc mức chạy ở máy chủ
+    await page.click('[data-act=excLv][data-v="0"]'); await page.waitForSelector('#cxbody'); await page.waitForTimeout(500);
+    const none = (await page.locator('.item .s').allInnerTexts()).length;
+    check('lọc "Chưa có mức": chỉ đề chưa có mức (11 đề)', none === 11 && (await page.locator('[data-act=excMore]').count()) === 0, String(none));
+    await page.click('[data-act=excLv][data-v=""]'); await page.waitForTimeout(500);
+    check('bỏ lọc → 20 đề đầu, có nút Tải thêm', (await n()) === 20 && (await page.locator('[data-act=excMore]').count()) === 1);
+    check('không lỗi JS', errors.length === 0, errors.join(' | '));
+  }, { name: 'cx-search' });
 };

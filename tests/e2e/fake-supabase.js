@@ -24,6 +24,11 @@
     upsert(rows, o = {}) { this.op = 'upsert'; this.rows = [].concat(rows); this.o = o; return this; }
     delete() { this.op = 'delete'; return this; }
     eq(c, v) { this.filters.push(r => r[c] === v); return this; }
+    is(c, v) { this.filters.push(r => (r[c] ?? null) === v); return this; }
+    or(expr) {   // chỉ hỗ trợ dạng "cot.ilike.%tu%,cot2.ilike.%tu%" (đủ cho tìm đề cộng đồng); từ khóa đã được làm sạch nên không chứa dấu phẩy
+      const parts = String(expr).split(',').map(p => { const m = /^([a-z_]+)\.ilike\.(.*)$/.exec(p); if (!m) throw new Error('fake or(): không hỗ trợ ' + p); return [m[1], m[2].replace(/^%|%$/g, '').toLowerCase()]; });
+      this.filters.push(r => parts.some(([c, t]) => String(r[c] ?? '').toLowerCase().includes(t))); return this;
+    }
     in(c, vs) { this.filters.push(r => vs.includes(r[c])); return this; }
     gte(c, v) { this.filters.push(r => r[c] >= v); return this; }
     order(c, o = {}) { this.orders.push([c, o.ascending !== false]); return this; }

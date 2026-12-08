@@ -17,15 +17,12 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.93.1
+## Phiên bản mới nhất: v3.94
 
-**Tải ứng dụng Windows ngay từ trang web** (Khác → **Tải ứng dụng Windows**):
-- Hộp thoại hỏi GitHub Releases của repo desktop, hiện phiên bản mới nhất, ngày phát hành, dung lượng và nút **Tải bộ cài đặt** (`JapaneseDictionary-Setup-x.y.exe`) + **bản mang đi** (`.zip`, không cần cài) + mã SHA-256, kèm hướng dẫn cài (cảnh báo SmartScreen) và đăng nhập Đồng bộ.
-- File .exe nặng nên KHÔNG nằm trong dự án web: nó nằm ở Releases của repo desktop (phải để **Public**). Đổi repo ở `DESKTOP.repo` trong `js/desktopdl.js` (mặc định `PeDrKi/japanese-dictionary-pdk`).
-- Chưa có bản phát hành / mất mạng / GitHub giới hạn truy cập → hộp thoại báo rõ, có nút Thử lại và link tới trang Releases; không bao giờ hiện link hỏng. Trên điện thoại hộp thoại nhắc dùng chính trang web (Thêm vào màn hình chính).
-- Cách phát hành bản mới: bên repo desktop đẩy tag `v3.93` → GitHub Actions tự build trên Windows và đăng lên Releases (xem README bản desktop). Trang web tự thấy, không cần sửa gì.
-
-Không cần chạy lại schema (vẫn là bản 23).
+Tab **Cộng đồng** (Khác → Phòng thi thử) dùng được khi có nhiều đề:
+- Ô **tìm kiếm** theo tên đề, người đăng hoặc mô tả (gõ xong khoảng 0,35 giây mới tìm, ô nhập không mất con trỏ); **sắp xếp** Mới nhất / Cũ nhất / Tên A–Z / Nhiều câu nhất; lọc theo mức độ.
+- Tìm, lọc và sắp xếp chạy ở **máy chủ**; mỗi lần chỉ tải 20 đề, còn nữa thì có nút **Tải thêm** — danh sách vài trăm đề vẫn nhanh. Không có kết quả thì báo rõ từ khóa.
+- Không đổi schema (vẫn bản 23). Bản desktop có cùng tính năng và thêm nút báo có bản mới.
 
 Các bản trước: xem [CHANGELOG.md](CHANGELOG.md).
 
