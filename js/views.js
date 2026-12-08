@@ -565,7 +565,8 @@ function viewMore() {
     act('速', 'Nhập nhanh', 'Dán nhiều dòng "chữ - nghĩa"', 'quickAdd')
     + link('組', 'Bộ thẻ mẫu & cộng đồng', 'Bộ có sẵn và bộ do người dùng chia sẻ', 'starters')
     + act('入', 'Nhập / xuất CSV', 'Excel, Anki, …', 'csvTools')
-    + act('移', 'Nhập từ bản desktop', 'Chuyển japanese.db lên web', 'importDb'))}
+    + act('移', 'Nhập từ bản desktop', 'Chuyển japanese.db lên web', 'importDb')
+    + act('窓', 'Tải ứng dụng Windows', 'Bộ cài đặt cho máy tính, dùng chung dữ liệu', 'desktopDl'))}
   ${sec('Dữ liệu',
     act('備', 'Sao lưu & khôi phục', esc(backupLabel()), 'backupTools')
     + act('筆', 'Tải toàn bộ nét cho thẻ', `<span id="kvgsub">${esc(kvgSummary())}</span>`, 'kvgAll')

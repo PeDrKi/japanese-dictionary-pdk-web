@@ -17,17 +17,15 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.92
+## Phiên bản mới nhất: v3.93
 
-Phòng thi thử có thể **đăng đề lên cộng đồng** (Khác → Phòng thi thử → tab **Cộng đồng**):
-- Nút **🌐** ở mỗi đề: đăng / cập nhật / gỡ. Người dùng đã đăng nhập xem danh sách (lọc theo mức độ) và **chỉ xem + thi** — không có nút sao chép đề. Đáp án đúng và giải thích hiện cho người thi sau khi nộp bài.
-- Bản đăng là **bản chụp lúc đăng**: sửa hoặc xóa đề gốc không làm đổi bản đã đăng; muốn cập nhật thì bấm 🌐 → "Cập nhật bản đã đăng". Tối đa 30 đề đăng / người. Tên hiển thị tự nhớ (để trống = phần đầu email).
-- Kết quả người thi lưu vào Lịch sử của chính họ; người đăng không nhận được gì.
-- ⚑ **Báo cáo**: đủ 3 người báo thì đề tự ẩn; quản trị viên (web) thấy số báo cáo + lý do, ẩn / hiện lại / gỡ được.
-- Lưu ý: đáp án nằm trong dữ liệu gửi tới máy người thi nên về kỹ thuật vẫn có thể bị chép lại; app chỉ không cung cấp nút sao chép.
-- Desktop có đủ tab Cộng đồng, đăng / gỡ, thi và báo cáo (chưa có giao diện quản trị — việc đó làm trên web).
+**Tải ứng dụng Windows ngay từ trang web** (Khác → **Tải ứng dụng Windows**):
+- Hộp thoại hỏi GitHub Releases của repo desktop, hiện phiên bản mới nhất, ngày phát hành, dung lượng và nút **Tải bộ cài đặt** (`JapaneseDictionary-Setup-x.y.exe`) + **bản mang đi** (`.zip`, không cần cài) + mã SHA-256, kèm hướng dẫn cài (cảnh báo SmartScreen) và đăng nhập Đồng bộ.
+- File .exe nặng nên KHÔNG nằm trong dự án web: nó nằm ở Releases của repo desktop (phải để **Public**). Đổi repo ở `DESKTOP.repo` trong `js/desktopdl.js` (mặc định `PeDrKi/japanese-dictionary-pdk`).
+- Chưa có bản phát hành / mất mạng / GitHub giới hạn truy cập → hộp thoại báo rõ, có nút Thử lại và link tới trang Releases; không bao giờ hiện link hỏng. Trên điện thoại hộp thoại nhắc dùng chính trang web (Thêm vào màn hình chính).
+- Cách phát hành bản mới: bên repo desktop đẩy tag `v3.93` → GitHub Actions tự build trên Windows và đăng lên Releases (xem README bản desktop). Trang web tự thấy, không cần sửa gì.
 
-**Cần chạy lại toàn bộ `schema.sql` (bản 23).**
+Không cần chạy lại schema (vẫn là bản 23).
 
 Các bản trước: xem [CHANGELOG.md](CHANGELOG.md).
 
@@ -144,6 +142,7 @@ js/  (nạp theo thứ tự trong index.html)
   eximport.js  Nhập câu hỏi / đề từ .xlsx, .csv (đọc xlsx không cần thư viện)
   examshare.js Chia sẻ đề bằng link công khai + trang làm bài cho người lạ
   examcommunity.js Đề cộng đồng: đăng / gỡ, danh sách, thi, báo cáo, quản trị
+  desktopdl.js     Khác → Tải ứng dụng Windows (bộ cài từ GitHub Releases)
   admin.js, contrib.js  Cộng đồng, quản trị, đề xuất
   ime.js     gõ romaji → kana                  keys.js    phím tắt
   fx.js, auth-fx.js  hiệu ứng GSAP             main.js    khởi động
