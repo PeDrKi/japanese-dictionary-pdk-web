@@ -27,6 +27,9 @@ export default async ({ session }) => {
     await page.click('[data-act=desktopDl]'); await page.waitForSelector('a[data-dk=primary]');
     check('mở lại trong 10 phút: dùng kết quả đã có, không gọi API lần nữa', calls === 1, String(calls));
     check('không lỗi JS', errors.length === 0, errors.join('|'));
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200);
+    const bx = await page.locator('a[data-dk]').evaluateAll(a => a.map(x => { const r = x.getBoundingClientRect(); return [r.top, r.bottom, r.right, x.scrollWidth, x.clientWidth]; }));
+    check('390px: hai nút không chồng nhau, không tràn ngang', bx.length === 2 && bx[0][1] <= bx[1][0] && bx.every(r => r[3] <= r[4] + 1 && r[2] <= 390), JSON.stringify(bx));
   }, { name: 'dl-ok' });
 
   // ── điện thoại ──

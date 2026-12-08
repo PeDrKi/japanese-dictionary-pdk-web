@@ -17,7 +17,7 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.93
+## Phiên bản mới nhất: v3.93.1
 
 **Tải ứng dụng Windows ngay từ trang web** (Khác → **Tải ứng dụng Windows**):
 - Hộp thoại hỏi GitHub Releases của repo desktop, hiện phiên bản mới nhất, ngày phát hành, dung lượng và nút **Tải bộ cài đặt** (`JapaneseDictionary-Setup-x.y.exe`) + **bản mang đi** (`.zip`, không cần cài) + mã SHA-256, kèm hướng dẫn cài (cảnh báo SmartScreen) và đăng nhập Đồng bộ.

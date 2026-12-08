@@ -41,7 +41,7 @@ function dkBody() {
   if (DK.state === 'loading' || DK.state === 'idle') main = '<p class="mute small">Đang kiểm tra bản mới nhất…</p>';
   else if (DK.state === 'ok') {
     const r = DK.rel, d = r.date ? new Date(r.date).toLocaleDateString('vi-VN') : '';
-    const dl = (a, label, cls) => `<a class="btn ${cls} block" style="text-decoration:none;text-align:center;margin-top:8px" href="${esc(a.browser_download_url)}" rel="noopener" download data-dk="${cls}">${label} <span class="small" style="opacity:.8">(${esc(a.name)} · ${dkMB(a.size || 0)})</span></a>`;
+    const dl = (a, label, cls) => `<a class="btn ${cls}" style="display:block;box-sizing:border-box;width:100%;margin-top:8px;text-align:center;text-decoration:none${cls ? '' : ';color:inherit'}" href="${esc(a.browser_download_url)}" rel="noopener" download data-dk="${cls}">${label}<span class="small" style="display:block;font-weight:400;opacity:.85;overflow-wrap:anywhere">${esc(a.name)} · ${dkMB(a.size || 0)}</span></a>`;
     main = `<p style="margin:0 0 4px"><b>Phiên bản ${esc(r.tag.replace(/^v/i, '') || r.name)}</b>${d ? ` <span class="mute small">· ${esc(d)}</span>` : ''}</p>
       ${r.installer ? dl(r.installer, 'Tải bộ cài đặt (khuyên dùng)', 'primary') : ''}${r.portable ? dl(r.portable, 'Tải bản mang đi (không cần cài)', '') : ''}
       <p class="small mute" style="margin:10px 0 0"><a href="${esc(r.url)}" target="_blank" rel="noopener">Xem ghi chú phát hành</a>${r.sums ? ` · <a href="${esc(r.sums.browser_download_url)}" rel="noopener">Mã kiểm tra SHA-256</a>` : ''}</p>`;
