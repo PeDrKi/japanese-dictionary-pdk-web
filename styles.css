@@ -609,3 +609,29 @@ nav#tabs { padding-left: env(safe-area-inset-left); padding-right: env(safe-area
 .ex-imp-err li { margin: 3px 0; color: var(--bad); }
 .ex-imp-ok li { color: var(--text); }
 .ex-pub { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
+
+/* ── Học bảng chữ cái (js/kana.js) ───────────────────────────────────────── */
+.kn-tabs { display: flex; gap: 6px; margin: 4px 0 10px; }
+.kn-tabs .chip { flex: 1; text-align: center; min-height: 40px; }
+.kn-top { align-items: center; gap: 8px; }
+.kn-chips { flex-wrap: wrap; overflow: visible; }
+.kn-opt { margin-bottom: 6px; }
+.kn-h { margin: 14px 0 6px; font-size: 14px; color: var(--mute); font-weight: 600; }
+.kn-grid { display: grid; gap: 6px; }
+.kn-grid.c5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.kn-grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kn-cell { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; padding: 6px 2px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface); }
+.kn-cell b { font: 500 28px/1.1 var(--serif); }
+.kn-grid.c3 .kn-cell b { font-size: 24px; }
+.kn-cell small { font-size: 12px; color: var(--mute); }
+.kn-grid.hide .kn-cell small { visibility: hidden; }
+.kn-cell.st-learn { border-color: var(--info); background: color-mix(in srgb, var(--info) 12%, var(--surface)); }
+.kn-cell.st-hard { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
+.kn-cell.st-known { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--surface)); }
+.kn-cell:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.kn-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 4px; }
+.kn-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.kn-legend i { width: 12px; height: 12px; border-radius: 4px; border: 2px solid var(--line); background: var(--surface); display: inline-block; }
+.kn-legend i.st-learn { border-color: var(--info); } .kn-legend i.st-hard { border-color: var(--bad); } .kn-legend i.st-known { border-color: var(--ok); }
+@media (min-width: 760px) { .kn-cell { min-height: 76px; } .kn-cell b { font-size: 32px; } }

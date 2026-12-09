@@ -552,7 +552,8 @@ function viewMore() {
   <div class="card small macct"><div class="row" style="justify-content:space-between;gap:10px"><span class="mute">Tài khoản</span><b style="overflow:hidden;text-overflow:ellipsis">${esc(S.user?.email || '')}${isAdmin() ? ' · Admin' : ''}</b></div>
   <div class="row" style="justify-content:space-between;margin-top:6px"><span class="mute">Đồng bộ</span><span id="syncbadge" class="sync"></span></div></div>
   ${sec('Học và tra cứu',
-    link('計', 'Thống kê', 'Tiến độ, độ chính xác', 'stats')
+    act('仮', 'Học bảng chữ cái', 'Hiragana, katakana: bảng, thẻ, luyện, viết nét', 'kana')
+    + link('計', 'Thống kê', 'Tiến độ, độ chính xác', 'stats')
     + link('活', 'Chia động từ', `${S.conj_verbs.length} động từ`, 'conj')
     + link('文', 'Ngữ pháp', `${S.grammar_points.length} mẫu`, 'grammar')
     + link('訳', 'Bản dịch', `${S.translations.length} bài`, 'trans')

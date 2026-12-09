@@ -17,12 +17,14 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.94
+## Phiên bản mới nhất: v3.95
 
-Tab **Cộng đồng** (Khác → Phòng thi thử) dùng được khi có nhiều đề:
-- Ô **tìm kiếm** theo tên đề, người đăng hoặc mô tả (gõ xong khoảng 0,35 giây mới tìm, ô nhập không mất con trỏ); **sắp xếp** Mới nhất / Cũ nhất / Tên A–Z / Nhiều câu nhất; lọc theo mức độ.
-- Tìm, lọc và sắp xếp chạy ở **máy chủ**; mỗi lần chỉ tải 20 đề, còn nữa thì có nút **Tải thêm** — danh sách vài trăm đề vẫn nhanh. Không có kết quả thì báo rõ từ khóa.
-- Không đổi schema (vẫn bản 23). Bản desktop có cùng tính năng và thêm nút báo có bản mới.
+**Học bảng chữ cái** (Khác → Học bảng chữ cái), hiragana và katakana, 4 tab:
+- **Bảng**: âm cơ bản, âm đục / bán đục, âm ghép; chạm một chữ để xem cách đọc và chữ tương ứng ở bảng kia; nút **Ẩn romaji** để tự kiểm tra. Mỗi ô tô màu theo mức nhớ: chưa học / đang học / hay nhầm / đã nhớ.
+- **Học**: chọn một hàng (あ, か, さ…) → thẻ lật "chưa nhớ / đã nhớ"; chữ nào chưa nhớ được xếp lại ngay trong phiên và gom vào nút **Ôn thẻ chữ đang học và hay nhầm**. Xong một hàng có thể làm trắc nghiệm đúng hàng đó.
+- **Luyện**: chọn loại chữ (hiragana / katakana / cả hai), phạm vi (cơ bản, + đục, âm ghép, tất cả, chữ khó), kiểu (chữ → chọn romaji, romaji → chọn chữ, chữ → gõ romaji; nhận cả cách gõ khác như `si`, `tu`, `hu`, `o` cho を) và số câu.
+- **Viết**: tập viết nét từng chữ theo hàng, dùng lại khung Luyện viết (3 mức Dễ / Trung bình / Khó).
+- Tiến độ và lựa chọn **chỉ lưu trên thiết bị này** (trình duyệt), không đồng bộ Supabase, không đổi schema (vẫn bản 23). Bản desktop có cùng tab Bảng / Học / Luyện (không có Viết) với tiến độ riêng.
 
 Các bản trước: xem [CHANGELOG.md](CHANGELOG.md).
 
@@ -36,7 +38,7 @@ Các bản trước: xem [CHANGELOG.md](CHANGELOG.md).
 - Gõ tiếng Nhật ngay trong ô nhập (romaji → kana, phím `Ctrl+`` ); bàn phím kana nổi.
 
 **Ôn tập** (cài đặt được nhớ cho lần sau)
-- **Flashcard**, **Quiz trắc nghiệm**, **Luyện gõ** (nghĩa, romaji, kana, âm On/Kun, Hán Việt), **Ghép thẻ** (nối chữ với nghĩa / Hán Việt / On / Kun / romaji), **Luyện viết** (xem phần riêng bên dưới).
+- **Flashcard**, **Quiz trắc nghiệm**, **Luyện gõ** (nghĩa, romaji, kana, âm On/Kun, Hán Việt), **Ghép thẻ** (nối chữ với nghĩa / Hán Việt / On / Kun / romaji), **Luyện viết** (xem phần riêng bên dưới). **Học bảng chữ cái** (Khác) riêng cho hiragana / katakana.
 - Lịch ôn SRS SM-2 rút gọn, tính trên server nên hai thiết bị cùng ôn không ghi đè nhau; điểm đúng +1 / sai −1; kết quả ôn được xếp hàng và tự gửi lại khi có mạng. Nút "Ôn hôm nay" chỉ lấy thẻ đến hạn.
 - **Ôn ngữ pháp** (không dùng SRS): lật thẻ, mẫu↔nghĩa, điền chỗ trống, ghép thẻ từ vựng của bạn với mẫu ngữ pháp.
 
@@ -140,6 +142,7 @@ js/  (nạp theo thứ tự trong index.html)
   examshare.js Chia sẻ đề bằng link công khai + trang làm bài cho người lạ
   examcommunity.js Đề cộng đồng: đăng / gỡ, danh sách, thi, báo cáo, quản trị
   desktopdl.js     Khác → Tải ứng dụng Windows (bộ cài từ GitHub Releases)
+  kana.js          Khác → Học bảng chữ cái (bảng, học theo hàng, luyện, viết nét; tiến độ ở localStorage)
   admin.js, contrib.js  Cộng đồng, quản trị, đề xuất
   ime.js     gõ romaji → kana                  keys.js    phím tắt
   fx.js, auth-fx.js  hiệu ứng GSAP             main.js    khởi động
