@@ -80,10 +80,22 @@ export default async ({ session }) => {
       }
       return n;
     };
+    check('tab Luyện có chọn giới hạn thời gian (mặc định Không giới hạn)', await page.locator('[data-act=knLim].on').innerText() === 'Không giới hạn');
     await page.click('[data-act=knMode][data-v=pick]'); await page.click('[data-act=knN][data-v="10"]'); await page.click('[data-act=knStart]');
+    await page.waitForSelector('#tm'); await page.waitForTimeout(450);
+    const tmTxt = await page.locator('#tm').innerText();
+    check('có đồng hồ chạy từng câu (không có thanh giới hạn khi "Không giới hạn")', /^\d\.\ds$/.test(tmTxt) && tmTxt !== '0.0s' && await page.locator('#tmbar').count() === 0, tmTxt);
     let n = await ask('pick');
     check('Chữ → chọn romaji: 10 câu đúng hết = 100%', n === 10 && (await page.locator('.score').innerText()) === '100%', `${n}`);
+    const sum = await page.locator('#tm-sum').innerText();
+    p = await prog(page);
+    const tms = Object.values(p.tm || {});
+    check('kết quả hiện tốc độ trung bình + chữ chậm nhất; mỗi chữ đúng được ghi thời gian', /Tốc độ trung bình \d+\.\d giây mỗi chữ · chậm nhất/.test(sum) && tms.length === 10 && tms.every(t => t.length === 3 && t[0] === 1 && t[1] > 0 && t[2] === t[1]), sum + JSON.stringify(p.tm));
+    const tmCh = Object.keys(p.tm)[0];
     await page.click('.result [data-close]'); await page.waitForTimeout(300);
+    await tab(page, 'chart'); await page.click(`.kn-cell[data-ch="${tmCh}"]`); await page.waitForSelector('.sheet');
+    check('chi tiết chữ hiện tốc độ nhận diện', /Tốc độ nhận diện: trung bình \d+\.\d giây · nhanh nhất \d+\.\d giây \(1 lần\)/.test(await page.locator('.sheet').innerText()));
+    await page.click('.sheet [data-close]'); await page.waitForTimeout(250); await tab(page, 'drill');
     await page.click('[data-act=knMode][data-v=rpick]'); await page.click('[data-act=knStart]');
     n = await ask('rpick');
     check('Romaji → chọn chữ: 4 phương án khác nhau, có đáp án đúng; 10 câu 100%', n === 10 && (await page.locator('.score').innerText()) === '100%', `${n}`);
@@ -101,6 +113,17 @@ export default async ({ session }) => {
     p = await prog(page); check('gõ sai được ghi vào tiến độ', p.st[q1] && p.st[q1][1] >= 1, JSON.stringify(p.st[q1]));
     await page.locator('.full').last().locator('.studybar [data-close]').click(); await page.waitForTimeout(300);
     check('đóng phiên → quay lại màn Bảng chữ cái, giữ tab Luyện', await page.locator('.kn-tabs .chip.on').innerText() === 'Luyện');
+
+    // ── giới hạn thời gian: hết giờ tính sai, hiện đáp án, không ghi tốc độ ──
+    await page.click('[data-act=knMode][data-v=pick]'); await page.click('[data-act=knDsc][data-v=hira]'); await page.click('[data-act=knScope][data-v=basic]'); await page.click('[data-act=knLim][data-v="3"]'); await page.click('[data-act=knStart]');
+    await page.waitForSelector('#tmbar'); const lq = await cur(page); const tmBefore = JSON.stringify((await prog(page)).tm[lq] || null);
+    await page.waitForTimeout(3600);
+    check('hết 3 giây: báo Hết giờ + đáp án, ô đúng được tô, các ô khóa', (await page.locator('#fb').innerText()).includes('Hết giờ') && await page.locator('.opt.right').count() === 1 && await page.locator('.opt:not(:disabled)').count() === 0, await page.locator('#fb').innerText());
+    p = await prog(page);
+    check('hết giờ → ghi 1 sai, không ghi thêm thời gian cho chữ đó', p.st[lq] && p.st[lq][1] >= 1 && JSON.stringify(p.tm[lq] || null) === tmBefore, JSON.stringify(p.st[lq]));
+    await page.locator('.full').last().locator('.studybar [data-close]').click(); await page.waitForTimeout(300);
+    check('giới hạn thời gian được nhớ', await page.locator('[data-act=knLim].on').innerText() === '3 giây');
+    await page.click('[data-act=knLim][data-v="0"]');
 
     // ── tab Viết (giả dữ liệu nét để không cần mạng) ──
     await page.evaluate(() => { wrLoadChar = async () => [[[20, 20], [80, 20], [80, 80]]]; });
@@ -149,6 +172,10 @@ export default async ({ session }) => {
     check('dữ liệu hỏng: vẫn mở được, mọi ô là "chưa học"', await page.locator('.kn-cell').count() === 104 && await page.locator('.kn-cell.st-known, .kn-cell.st-hard, .kn-cell.st-learn').count() === 0);
     await page.evaluate(k => localStorage.setItem(k, JSON.stringify({ st: { 'あ': [1, 'x', 3], 'ZZ': [9, 9, 9], 'い': [5, 0, 5] }, cfg: { tab: 'hack', n: 7 } })), KEY);
     await page.reload(); await open(page);
+    await page.evaluate(k => { const j = JSON.parse(localStorage.getItem(k)); j.tm = { 'あ': [1, 'x', 3], 'い': [2, 3000, 1000], 'ZZ': [1, 1, 1], 'う': [0, 0, 0], 'え': [1, -5, 1] }; j.cfg.lim = 7; localStorage.setItem(k, JSON.stringify(j)); }, KEY);
+    await page.reload(); await open(page);
+    const tmv = await page.evaluate(() => Object.keys(knP().tm).join() + '|' + KN.lim);
+    check('thời gian hỏng bị loại (chỉ giữ い), giới hạn lạ (7) bị bỏ', tmv === 'い|0', tmv);
     check('giá trị lạ bị loại, giá trị hợp lệ giữ nguyên (い đã nhớ)', await page.locator('.kn-cell[data-ch="い"].st-known').count() === 1 && await page.locator('.kn-cell[data-ch="あ"].st-known').count() === 0);
     check('không lỗi JS', errors.length === 0, errors.join('|'));
   }, { name: 'kana-corrupt' });

@@ -42,15 +42,16 @@ const knNorm = s => String(s || '').trim().toLowerCase().replace(/[\s'’\-]/g, 
 
 // ── Tiến độ + cấu hình (localStorage, chỉ trên thiết bị này) ──
 const KN_KEY = 'jpdic-kana-v1';
-const KN = { tab: 'chart', sc: 'hira', hide: false, dsc: 'hira', scope: 'basic', n: 10, mode: 'pick', wl: 'easy' };
-let KNP = null;     // { st: { 'あ': [đúng, sai, chuỗi đúng liên tiếp] } }
+const KN = { tab: 'chart', sc: 'hira', hide: false, dsc: 'hira', scope: 'basic', n: 10, mode: 'pick', wl: 'easy', lim: 0 };   // lim: giới hạn giây cho mỗi chữ khi luyện (0 = không giới hạn)
+let KNP = null;     // { st: { 'あ': [đúng, sai, chuỗi đúng liên tiếp] }, tm: { 'あ': [số lần, tổng ms, nhanh nhất ms] } }
 function knP() {
   if (KNP) return KNP;
-  KNP = { st: {} };
+  KNP = { st: {}, tm: {} };
   try {
     const j = JSON.parse(localStorage.getItem(KN_KEY) || 'null');
     if (j && typeof j === 'object') {
       if (j.st && typeof j.st === 'object') for (const [k, v] of Object.entries(j.st)) if (KN_BY.has(k) && Array.isArray(v) && v.length === 3 && v.every(Number.isFinite)) KNP.st[k] = v.map(x => Math.max(0, Math.floor(x)));
+      if (j.tm && typeof j.tm === 'object') for (const [k, v] of Object.entries(j.tm)) if (KN_BY.has(k) && Array.isArray(v) && v.length === 3 && v.every(x => Number.isFinite(x) && x >= 0) && v[0] >= 1) KNP.tm[k] = v.map(Math.round);
       const c = j.cfg || {};
       if (['chart', 'learn', 'drill', 'write'].includes(c.tab)) KN.tab = c.tab;
       if (['hira', 'kata'].includes(c.sc)) KN.sc = c.sc;
@@ -59,19 +60,28 @@ function knP() {
       if ([0, 10, 20].includes(c.n)) KN.n = c.n;
       if (['pick', 'rpick', 'type'].includes(c.mode)) KN.mode = c.mode;
       if (['easy', 'mid', 'hard'].includes(c.wl)) KN.wl = c.wl;
+      if ([0, 3, 5, 10].includes(c.lim)) KN.lim = c.lim;
       KN.hide = c.hide === true;
     }
   } catch { /* trình duyệt chặn / dữ liệu hỏng → bắt đầu mới */ }
   return KNP;
 }
 function knSave() {
-  try { localStorage.setItem(KN_KEY, JSON.stringify({ st: knP().st, cfg: { tab: KN.tab, sc: KN.sc, dsc: KN.dsc, scope: KN.scope, n: KN.n, mode: KN.mode, wl: KN.wl, hide: KN.hide } })); } catch { /* không lưu được: vẫn học bình thường */ }
+  try { localStorage.setItem(KN_KEY, JSON.stringify({ st: knP().st, tm: knP().tm, cfg: { tab: KN.tab, sc: KN.sc, dsc: KN.dsc, scope: KN.scope, n: KN.n, mode: KN.mode, wl: KN.wl, lim: KN.lim, hide: KN.hide } })); } catch { /* không lưu được: vẫn học bình thường */ }
 }
 function knRec(ch, ok) {
   const p = knP().st[ch] || (knP().st[ch] = [0, 0, 0]);
   if (ok) { p[0]++; p[2]++; } else { p[1]++; p[2] = 0; }
   knSave();
 }
+// thời gian nhận diện mỗi chữ (chỉ tính câu trả lời đúng; quá 30 giây coi như bỏ dở, không ghi)
+const KN_TM_MAX = 30000;
+function knTime(ch, ms) {
+  if (!(ms >= 0) || ms > KN_TM_MAX) return;
+  const t = knP().tm[ch] || (knP().tm[ch] = [0, 0, 0]);
+  t[0]++; t[1] += ms; t[2] = t[2] ? Math.min(t[2], ms) : ms; knSave();
+}
+const knSec = ms => (ms / 1000).toFixed(1) + ' giây';
 function knStat(ch) {
   const p = knP().st[ch]; if (!p) return 'new';
   if (p[2] >= 3) return 'known';
@@ -151,26 +161,28 @@ function knDrill() {
     <div class="kn-opt"><div class="small mute">Phạm vi</div><div class="chips kn-chips">${chips('knScope', KN.scope, scopeOpts)}</div></div>
     <div class="kn-opt"><div class="small mute">Kiểu luyện</div><div class="chips kn-chips">${chips('knMode', KN.mode, [['pick', 'Chữ → chọn romaji'], ['rpick', 'Romaji → chọn chữ'], ['type', 'Chữ → gõ romaji']])}</div></div>
     <div class="kn-opt"><div class="small mute">Số câu</div><div class="chips kn-chips">${chips('knN', KN.n, [[10, '10'], [20, '20'], [0, 'Tất cả']])}</div></div>
-    <p class="small mute" style="margin:4px 0 10px">${n ? `${n} chữ trong phạm vi này.` : 'Chưa có chữ nào trong phạm vi này — học một hàng ở tab Học hoặc chọn phạm vi khác.'}</p>
+    <div class="kn-opt"><div class="small mute">Giới hạn thời gian mỗi chữ (hết giờ tính là sai)</div><div class="chips kn-chips">${chips('knLim', KN.lim, [[0, 'Không giới hạn'], [3, '3 giây'], [5, '5 giây'], [10, '10 giây']])}</div></div>
+    <p class="small mute" style="margin:4px 0 10px">Luôn bấm giờ từng chữ; tốc độ trung bình được lưu và hiện ở chi tiết chữ.<br>${n ? `${n} chữ trong phạm vi này.` : 'Chưa có chữ nào trong phạm vi này — học một hàng ở tab Học hoặc chọn phạm vi khác.'}</p>
     <button class="btn primary block" data-act="knStart"${n ? '' : ' disabled'} style="min-height:52px">Bắt đầu luyện</button>`;
 }
 
 // ── Hành động ──
 const knSet = (k, conv = v => v) => t => { KN[k] = conv(t.dataset.v); knSave(); knPaint(); };
 ACT.knTab = knSet('tab'); ACT.knSc = knSet('sc'); ACT.knWl = knSet('wl');
-ACT.knDsc = knSet('dsc'); ACT.knScope = knSet('scope'); ACT.knMode = knSet('mode'); ACT.knN = knSet('n', Number);
+ACT.knLim = knSet('lim', Number); ACT.knDsc = knSet('dsc'); ACT.knScope = knSet('scope'); ACT.knMode = knSet('mode'); ACT.knN = knSet('n', Number);
 ACT.knHide = () => { KN.hide = !KN.hide; knSave(); knPaint(); };
 ACT.knReset = async () => {
   if (!await confirmBox('Xóa toàn bộ tiến độ học chữ cái trên thiết bị này?', 'Xóa', true)) return;
-  KNP = { st: {} }; knSave(); knPaint(); toast('Đã xóa tiến độ chữ cái');
+  KNP = { st: {}, tm: {} }; knSave(); knPaint(); toast('Đã xóa tiến độ chữ cái');
 };
 ACT.knChar = t => {
   const it = KN_BY.get(t.dataset.ch); if (!it) return;
-  const p = knP().st[it.ch] || [0, 0, 0], s = knStat(it.ch);
+  const p = knP().st[it.ch] || [0, 0, 0], s = knStat(it.ch), tmv = knP().tm[it.ch];
   const sh = openSheet(`<div style="text-align:center"><div class="jp" style="font-size:96px;line-height:1.1">${esc(it.ch)}</div>
     <div style="font-size:26px;font-weight:700">${esc(it.ro)}</div>
     <p class="mute small" style="margin:6px 0">${it.sc === 'hira' ? 'Hiragana' : 'Katakana'} · katakana/hiragana tương ứng: <span class="jp">${esc(it.pair)}</span>${it.alt.length ? ` · gõ được: ${esc(it.alt.join(', '))}` : ''}</p>
-    <p class="small" style="margin:6px 0 12px"><span class="kn-legend"><span><i class="st-${s}"></i>${KN_STAT[s]}</span></span> · đúng ${p[0]} · sai ${p[1]}</p></div>
+    <p class="small" style="margin:6px 0 ${tmv ? 4 : 12}px"><span class="kn-legend"><span><i class="st-${s}"></i>${KN_STAT[s]}</span></span> · đúng ${p[0]} · sai ${p[1]}</p>
+    ${tmv ? `<p class="small mute" style="margin:0 0 12px">Tốc độ nhận diện: trung bình ${knSec(tmv[1] / tmv[0])} · nhanh nhất ${knSec(tmv[2])} (${tmv[0]} lần)</p>` : ''}</div>
     <div class="row"><button class="btn grow" data-close>Đóng</button><button class="btn primary grow" id="kn-w">Tập viết nét</button></div>`);
   sh.$('#kn-w').onclick = () => { sh.close(); setTimeout(() => knRun({ mode: 'write', items: [it], title: `Viết ${it.ch}`, ordered: true }), 120); };
 };
@@ -193,7 +205,7 @@ ACT.knStart = () => {
   if (KN.mode === 'rpick') its = its.filter(i => !i.dup);
   if (KN.n) its = its.slice(0, KN.n);
   if (!its.length) return toast('Không có chữ nào trong phạm vi này', true);
-  knRun({ mode: KN.mode, items: its, title: { pick: 'Chữ → romaji', rpick: 'Romaji → chữ', type: 'Gõ romaji' }[KN.mode] });
+  knRun({ mode: KN.mode, items: its, lim: KN.lim, title: { pick: 'Chữ → romaji', rpick: 'Romaji → chữ', type: 'Gõ romaji' }[KN.mode] });
 };
 
 // 3 phương án sai: ưu tiên cùng nhóm; không trùng cách đọc với đáp án
@@ -212,23 +224,44 @@ function knRun(cfg) {
   const total0 = cfg.items.length; if (!total0) return toast('Không có chữ nào để học', true);
   let total = total0;
   const st = { q: cfg.ordered ? cfg.items.slice() : shuffle(cfg.items.slice()), cur: null, ok: 0, bad: 0, miss: new Set(), answered: false, revealed: false, timer: null, opts: null, wd: null };
-  const win = openFull('', { onClose: () => { document.removeEventListener('keydown', onKey); clearTimeout(st.timer); st.wd?.(); knPaint(); } });
+  // bấm giờ từng câu (chọn đáp án / gõ): hiện số giây, tùy chọn giới hạn; chỉ ghi tốc độ khi trả lời đúng
+  const timed = ['pick', 'rpick', 'type'].includes(cfg.mode), limit = timed ? (cfg.lim || 0) * 1000 : 0, tm = { t0: 0, iv: 0, ms: [] };
+  const stopTimer = () => { clearInterval(tm.iv); tm.iv = 0; };
+  const win = openFull('', { onClose: () => { document.removeEventListener('keydown', onKey); clearTimeout(st.timer); stopTimer(); st.wd?.(); knPaint(); } });
   const bar = () => {
     const done = Math.max(0, total - st.q.length - (st.cur ? 1 : 0));
-    return `<div class="studybar"><button class="iconbtn" data-close aria-label="Kết thúc">✕</button><div class="grow small mute">${esc(cfg.title)}</div><span class="small mute">✓ ${st.ok} · ✗ ${st.bad}</span></div><div class="prog"><i style="width:${total ? done / total * 100 : 100}%"></i></div>`;
+    return `<div class="studybar"><button class="iconbtn" data-close aria-label="Kết thúc">✕</button><div class="grow small mute">${esc(cfg.title)}</div>${timed ? '<span class="small mute kn-tm" id="tm" aria-hidden="true">0.0s</span>' : ''}<span class="small mute">✓ ${st.ok} · ✗ ${st.bad}</span></div>${limit ? '<div class="kn-tmbar"><i id="tmbar"></i></div>' : ''}<div class="prog"><i style="width:${total ? done / total * 100 : 100}%"></i></div>`;
   };
   const paper = (it, txt) => {
     const cb = txt ? { multi: false, html: `<div class="ch" style="font-family:var(--sans);font-weight:700">${esc(txt)}</div>` } : charBox(it.ch);   // txt: hiện romaji (một khối, không tách từng chữ cái)
     return `<div class="paper${cb.multi ? ' multi' : ''}" id="paper"><span class="corner">${it.sc === 'hira' ? 'Hiragana' : 'Katakana'}</span>${cb.html}</div>`;
   };
+  const startTimer = () => {
+    stopTimer(); tm.t0 = performance.now();
+    tm.iv = setInterval(() => {
+      const ms = performance.now() - tm.t0, el = win.$('#tm'); if (!el || !win.el.isConnected) return stopTimer();
+      el.textContent = (ms / 1000).toFixed(1) + 's';
+      if (limit) {
+        const left = Math.max(0, 1 - ms / limit), b = win.$('#tmbar'); if (b) { b.style.width = left * 100 + '%'; b.style.background = left < 0.3 ? 'var(--bad)' : ''; }
+        if (ms >= limit && !st.answered && st.onTimeout) { stopTimer(); st.onTimeout(); }
+      }
+    }, 100);
+  };
   const answer = ok => {
+    if (timed && tm.iv) {   // dừng đồng hồ; chỉ câu đúng mới ghi tốc độ
+      const ms = Math.round(performance.now() - tm.t0); stopTimer();
+      const el = win.$('#tm'); if (el) el.textContent = (ms / 1000).toFixed(1) + 's';
+      if (ok && ms <= KN_TM_MAX) { knTime(st.cur.ch, ms); tm.ms.push([st.cur.ch, ms]); }
+    }
     st.lastOk = ok; FX.verdict(win.el, ok); knRec(st.cur.ch, ok);
     if (ok) st.ok++; else { st.bad++; st.miss.add(st.cur.ch); if (cfg.mode !== 'write') st.q.splice(Math.min(3, st.q.length), 0, st.cur); }
   };
   const finish = () => {
+    stopTimer();
     const n = st.ok + st.bad, acc = n ? Math.round(st.ok / n * 100) : 0, missed = [...st.miss];
+    const avg = tm.ms.length ? tm.ms.reduce((a, [, m]) => a + m, 0) / tm.ms.length : 0, slow = [...tm.ms].sort((a, b) => b[1] - a[1]).slice(0, 3);
     win.set(`<div class="result page"><div class="jp" style="font-size:40px">${acc >= 80 ? '素晴らしい' : acc >= 50 ? 'よくできました' : 'がんばって'}</div><div class="score" style="margin:18px 0">${acc}%</div>
-      <p class="mute">Đúng ${st.ok} · Sai ${st.bad} · ${total0} chữ</p>${missed.length ? `<p class="jp" style="font-size:26px;margin:8px 0 2px">${esc(missed.join(' '))}</p><p class="mute small" style="margin:0">Chữ cần ôn thêm</p>` : ''}
+      <p class="mute">Đúng ${st.ok} · Sai ${st.bad} · ${total0} chữ</p>${tm.ms.length ? `<p class="mute small" id="tm-sum" style="margin:2px 0">Tốc độ trung bình ${knSec(avg)} mỗi chữ · chậm nhất ${slow.map(([c, m]) => `<span class="jp">${esc(c)}</span> ${knSec(m)}`).join(' · ')}</p>` : ''}${missed.length ? `<p class="jp" style="font-size:26px;margin:8px 0 2px">${esc(missed.join(' '))}</p><p class="mute small" style="margin:0">Chữ cần ôn thêm</p>` : ''}
       <div class="sp"></div><div class="row"><button class="btn grow" data-close>Đóng</button><button class="btn primary grow" id="again">Làm lại</button></div>
       ${cfg.next ? `<div class="row" style="margin-top:8px"><button class="btn block" id="nxt">${esc(cfg.next.label)}</button></div>` : ''}</div>`);
     win.$('#again').onclick = () => { win.close(); setTimeout(() => knRun(cfg), 120); };
@@ -236,9 +269,9 @@ function knRun(cfg) {
     FX.result(win.el);
   };
   const next = () => {
-    clearTimeout(st.timer); st.wd?.(); st.wd = null;
+    clearTimeout(st.timer); stopTimer(); st.wd?.(); st.wd = null; st.onTimeout = null;
     if (!st.q.length) { st.cur = null; return finish(); }
-    st.cur = st.q.shift(); st.answered = false; st.revealed = false; st.opts = null; paint(); FX.cardIn(win.$('#paper'), st.lastOk); st.lastOk = undefined;
+    st.cur = st.q.shift(); st.answered = false; st.revealed = false; st.opts = null; paint(); if (timed) startTimer(); FX.cardIn(win.$('#paper'), st.lastOk); st.lastOk = undefined;
   };
   const verdict = (ok, msg) => { const fb = win.$('#fb'); fb.className = 'feedback ' + (ok ? 'ok' : 'bad'); fb.textContent = msg; };
 
@@ -258,6 +291,11 @@ function knRun(cfg) {
       <div class="small mute" style="text-align:center;margin-top:8px">${rev ? 'Chọn chữ có cách đọc này' : 'Chữ này đọc là gì?'}</div>
       <div class="answers">${st.opts.map((o, i) => `<button class="opt${rev ? ' jp' : ''}" data-i="${i}"${rev ? ' style="font-size:30px"' : ''}>${esc(o)}</button>`).join('')}</div>
       <div class="feedback" id="fb"></div><div class="row" id="nx" style="margin-top:8px"></div></div>`);
+    st.onTimeout = () => {
+      st.answered = true; $$('.opt', win.el).forEach((x, i) => { x.disabled = true; if (st.opts[i] === correct) x.classList.add('right'); });
+      verdict(false, `⏱ Hết giờ. Đáp án: ${correct}`); answer(false);
+      win.$('#nx').innerHTML = '<button class="btn primary block" id="go">Tiếp ›</button>'; win.$('#go').onclick = next; st.timer = setTimeout(() => { if (win.$('#go')) next(); }, 2200);
+    };
     $$('.opt', win.el).forEach(b => b.onclick = () => {
       if (st.answered) return; st.answered = true; const ok = st.opts[+b.dataset.i] === correct;
       $$('.opt', win.el).forEach((x, i) => { x.disabled = true; if (st.opts[i] === correct) x.classList.add('right'); else if (x === b) x.classList.add('wrong'); });
@@ -275,6 +313,7 @@ function knRun(cfg) {
       <div class="feedback" id="fb"></div><div id="nx" style="margin-top:8px"></div></div>`);
     const ti = win.$('#ti'); setTimeout(() => ti.focus(), 60);
     const after = (ok, msg) => { st.answered = true; ti.readOnly = true; verdict(ok, msg); win.$('#nx').innerHTML = '<button class="btn primary block" id="go">Tiếp ›</button>'; win.$('#go').onclick = next; };
+    st.onTimeout = () => { st.miss.add(it.ch); answer(false); after(false, `⏱ Hết giờ. Đáp án: ${it.ro}${it.alt.length ? ' (hoặc ' + it.alt.join(', ') + ')' : ''}`); };
     win.$('#skip').onclick = () => { if (st.answered) return; st.miss.add(it.ch); answer(false); after(false, `⏭ Đã bỏ qua. Đáp án: ${it.ro}`); };
     win.$('#typf').onsubmit = e => {
       e.preventDefault(); if (st.answered) { win.$('#go')?.click(); return; }

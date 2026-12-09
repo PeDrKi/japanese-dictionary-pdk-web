@@ -17,12 +17,13 @@ Chạy trên trình duyệt máy tính và điện thoại, cài được lên m
 
 Lịch sử các phiên bản: [CHANGELOG.md](CHANGELOG.md).
 
-## Phiên bản mới nhất: v3.95
+## Phiên bản mới nhất: v3.96
 
 **Học bảng chữ cái** (Khác → Học bảng chữ cái), hiragana và katakana, 4 tab:
 - **Bảng**: âm cơ bản, âm đục / bán đục, âm ghép; chạm một chữ để xem cách đọc và chữ tương ứng ở bảng kia; nút **Ẩn romaji** để tự kiểm tra. Mỗi ô tô màu theo mức nhớ: chưa học / đang học / hay nhầm / đã nhớ.
 - **Học**: chọn một hàng (あ, か, さ…) → thẻ lật "chưa nhớ / đã nhớ"; chữ nào chưa nhớ được xếp lại ngay trong phiên và gom vào nút **Ôn thẻ chữ đang học và hay nhầm**. Xong một hàng có thể làm trắc nghiệm đúng hàng đó.
 - **Luyện**: chọn loại chữ (hiragana / katakana / cả hai), phạm vi (cơ bản, + đục, âm ghép, tất cả, chữ khó), kiểu (chữ → chọn romaji, romaji → chọn chữ, chữ → gõ romaji; nhận cả cách gõ khác như `si`, `tu`, `hu`, `o` cho を) và số câu.
+- **Bấm giờ** (tab Luyện): mỗi câu có đồng hồ; chọn giới hạn 3 / 5 / 10 giây mỗi chữ (hết giờ tính là sai, hiện đáp án). Chỉ câu đúng được ghi tốc độ: kết quả hiện tốc độ trung bình và 3 chữ chậm nhất, chạm một chữ ở tab Bảng thấy trung bình / nhanh nhất / số lần.
 - **Viết**: tập viết nét từng chữ theo hàng, dùng lại khung Luyện viết (3 mức Dễ / Trung bình / Khó).
 - Tiến độ và lựa chọn **chỉ lưu trên thiết bị này** (trình duyệt), không đồng bộ Supabase, không đổi schema (vẫn bản 23). Bản desktop có cùng tab Bảng / Học / Luyện (không có Viết) với tiến độ riêng.
 
